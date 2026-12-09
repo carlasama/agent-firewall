@@ -6,7 +6,7 @@
 
 ```
 cliente MCP (agente) ──▶ [ Agent Firewall ] ──▶ servidores MCP (ferramentas)
-                            decide · registra
+                          decide (Cedar) · audita (Postgres) · mede (Prometheus)
 ```
 
 ## Status
@@ -16,7 +16,7 @@ Em construção, uma fase por vez.
 | Fase | Escopo | Estado |
 |---|---|---|
 | 1 | Proxy transparente (stdio e HTTP streamable) | ✅ concluída |
-| 2 | Políticas Cedar e auditoria em Postgres | ⏳ |
+| 2 | Políticas Cedar, auditoria em Postgres, métricas | 🔶 código pronto; testes com Postgres pendentes |
 | 3 | Orçamento (Redis) e aprovação humana (CLI, Slack) | ⏳ |
 | 4 | Taint tracking | ⏳ |
 | 5 | Suíte de red team | ⏳ |
@@ -27,47 +27,85 @@ Em construção, uma fase por vez.
 
 ## O que funciona hoje
 
-- O firewall se apresenta ao agente como um único servidor MCP e reexpõe as ferramentas de um ou
-  mais upstreams (stdio ou HTTP streamable), com detecção de conflito de nomes e prefixos opcionais.
-- Toda chamada passa por um pipeline de decisão com **falha fechada** ([ADR 0002](docs/adr/0002-falha-fechada.md)).
-  Na Fase 1 o decisor permite tudo; as políticas entram na Fase 2.
-- Uma linha de log JSON por chamada (`call_id`, sessão, ferramenta, decisão, latências), sem os argumentos.
-- Servidor MCP fake (`read_email`, `fetch_url`, `send_email`, `delete_file`) com fixtures que
+- **Proxy MCP.** O firewall se apresenta ao agente como um único servidor MCP e reexpõe as
+  ferramentas de um ou mais upstreams (stdio ou HTTP streamable).
+- **Políticas Cedar.** Cada chamada vira uma requisição Cedar (sessão, ferramenta, upstream,
+  argumentos) e é permitida, negada ou marcada para aprovação humana
+  ([ADR 0006](docs/adr/0006-modelo-de-politicas.md)). Cinco políticas de exemplo, com o cenário de
+  ataque explicado em cada uma, estão em [`policies/examples/`](policies/examples/).
+- **Falha fechada** ([ADR 0002](docs/adr/0002-falha-fechada.md)): erro, pânico ou decisão inválida
+  do motor bloqueiam a chamada. Um erro ao avaliar qualquer política também bloqueia, porque o Cedar
+  sozinho apenas pularia a política com erro.
+- **Auditoria no Postgres**, assíncrona, só de inclusão (triggers bloqueiam `UPDATE`/`DELETE`/`TRUNCATE`),
+  consultável pelo subcomando `audit` ([ADR 0007](docs/adr/0007-auditoria-assincrona.md)).
+- **Métricas Prometheus**: decisões por tipo e ferramenta, bloqueios por política, histograma de
+  latência de decisão e do upstream, registros de auditoria perdidos.
+- **Servidor MCP fake** (`read_email`, `fetch_url`, `send_email`, `delete_file`) com fixtures que
   incluem injeções de prompt, e que registra efeitos colaterais em vez de executá-los.
 
-## Início rápido (desenvolvimento)
+## Início rápido
 
-Requer Go 1.26+.
+### Com Docker Compose
 
 ```sh
-cp firewall.example.yaml firewall.yaml
+cp .env.example .env
+docker compose up --build
+```
+
+Endpoint MCP em `http://localhost:8080/mcp`, métricas em `http://localhost:9090/metrics`.
+Consultar a auditoria:
+
+```sh
+docker compose exec firewall agent-firewall audit -config /etc/agent-firewall/firewall.yaml -decision deny -since 1h
+```
+
+### Local (Go 1.26+)
+
+```sh
+cp firewall.example.yaml firewall.yaml   # apague a linha database_url para rodar sem auditoria
 go build -o bin/ ./cmd/...
 go test ./...
 ```
 
-Para usar com um cliente MCP via stdio, aponte o cliente para o binário:
+Para usar com um cliente MCP via stdio:
 
 ```json
 { "command": "bin/agent-firewall", "args": ["-config", "firewall.yaml"] }
 ```
 
+## Exemplo de política
+
+```cedar
+// Só permite e-mail para um único destinatário @example.com.
+@id("email-internal-only")
+permit (principal, action == Action::"send_email", resource)
+when {
+  context.args has to &&
+  context.args.to like "*@example.com" &&
+  !(context.args.to like "*@*@*")
+};
+```
+
+Os exemplos são testados juntos contra 27 cenários, incluindo tentativas de burla (dois
+destinatários, domínio parecido, `..` no caminho, SSRF para `169.254.169.254`):
+[`internal/policy/examples_test.go`](internal/policy/examples_test.go).
+
 ## Desempenho medido
 
-Benchmark em memória (sem rede): a mesma chamada `read_email` direto no servidor fake e através do
-firewall. Média de 5 execuções de 3 s, AMD Ryzen 7 5700X, Go 1.27.4, Windows 11.
+Médias de benchmarks Go (`ns/op`), AMD Ryzen 7 5700X, Go 1.27.4, Windows 11, tudo em memória:
 
-| | tempo médio por chamada |
+| | tempo médio |
 |---|---|
-| direto | ~69 µs |
-| via firewall | ~137–145 µs (uma execução isolada: 235 µs) |
-| pipeline de decisão sozinho (`AllowAll`) | ~0,3 µs |
+| decisão Cedar com as 5 políticas de exemplo | ~4–6 µs |
+| chamada direta ao servidor fake | ~69 µs |
+| mesma chamada através do firewall (Fase 1, sem políticas) | ~140 µs |
 
-O firewall adiciona **~70 µs em média** por chamada nesse cenário, quase todo vindo do segundo salto
-JSON-RPC. São médias, não p95. A meta do projeto (p95 < 10 ms com políticas reais) será medida na
-Fase 2, com Cedar no caminho e um histograma de latências.
+**p95 ainda não medido.** No Windows, o relógio monotônico do Go avança em passos de ~0,5 ms, então
+percentis por chamada de operações de microssegundos não têm sentido. O benchmark detecta isso e
+reporta só a média. A medição de p50/p95 vai rodar no Linux (Docker), junto com a suíte de red team.
 
 ```sh
-go test -run '^$' -bench . -benchtime 3s -count 5 ./internal/proxy/ ./internal/pipeline/
+go test -run '^$' -bench . -benchtime 3s -count 5 ./internal/...
 ```
 
 ## Decisões de arquitetura
@@ -76,11 +114,18 @@ go test -run '^$' -bench . -benchtime 3s -count 5 ./internal/proxy/ ./internal/p
 - [0002 Falha fechada](docs/adr/0002-falha-fechada.md)
 - [0003 O proxy expõe só ferramentas](docs/adr/0003-somente-ferramentas.md)
 - [0004 Bloqueio é um resultado de ferramenta](docs/adr/0004-bloqueio-como-resultado-de-ferramenta.md)
+- [0005 Cedar como linguagem de políticas](docs/adr/0005-cedar.md)
+- [0006 Como uma chamada vira uma requisição Cedar](docs/adr/0006-modelo-de-politicas.md)
+- [0007 Auditoria assíncrona, com perda contada](docs/adr/0007-auditoria-assincrona.md)
 
 ## Limitações conhecidas
 
 - Só ferramentas são repassadas; resources e prompts não ([ADR 0003](docs/adr/0003-somente-ferramentas.md)).
 - Mudanças na lista de ferramentas de um upstream só são vistas após reiniciar.
+- As políticas veem o texto dos argumentos, não o efeito real: um domínio público que resolve para
+  um IP interno passa pela política de SSRF (ver comentário em `04-fetch-sem-rede-interna.cedar`).
+- A auditoria pode perder registros se o Postgres ficar fora do ar tempo suficiente para encher o
+  buffer. A perda é contada e alertável, não impedida ([ADR 0007](docs/adr/0007-auditoria-assincrona.md)).
 - Identidade de sessão: em HTTP usa o session ID do transporte MCP; em stdio, um ID gerado por
-  conexão. Clientes no modo stateless do protocolo 2026-07-28 não têm session ID, e cada requisição
-  viraria uma sessão nova. Isso precisa ser resolvido antes do orçamento por sessão (Fase 3).
+  conexão. Clientes no modo stateless do protocolo 2026-07-28 não têm session ID. Resolver antes do
+  orçamento por sessão (Fase 3).
