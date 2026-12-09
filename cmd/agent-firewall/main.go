@@ -20,6 +20,7 @@ import (
 
 	"github.com/carlasama/agent-firewall/internal/config"
 	"github.com/carlasama/agent-firewall/internal/pipeline"
+	"github.com/carlasama/agent-firewall/internal/policy"
 	"github.com/carlasama/agent-firewall/internal/proxy"
 	"github.com/carlasama/agent-firewall/internal/telemetry"
 )
@@ -64,8 +65,13 @@ func run() error {
 		prefixes[u.Name] = u.Prefix
 	}
 
-	// Phase 1: transparent proxy. The Cedar decider replaces AllowAll in phase 2.
-	pl := pipeline.New(pipeline.AllowAll, log)
+	engine, err := policy.Load(cfg.Policies.Path, cfg.Tools.Classes())
+	if err != nil {
+		return err
+	}
+	log.Info("policies loaded", "path", cfg.Policies.Path, "count", engine.Len())
+
+	pl := pipeline.New(engine, pipeline.Options{Log: log})
 	px, err := proxy.New(ctx, pl, upstreams, proxy.Options{Prefixes: prefixes, Log: log})
 	if err != nil {
 		for _, u := range upstreams {
