@@ -1,0 +1,24 @@
+# Agent Firewall: example configuration.
+# Copy to firewall.yaml. Secrets never go in this file: use ${VAR} and set the
+# variable in the environment. An unset variable is a startup error.
+
+listen:
+  mode: stdio            # stdio: the agent spawns the firewall | http: streamable HTTP
+  addr: 127.0.0.1:8080   # http mode only
+  path: /mcp             # http mode only
+
+log:
+  level: info            # debug | info | warn | error
+  format: json           # json | text (always written to stderr)
+
+upstreams:
+  # A stdio server the firewall spawns as a child process.
+  - name: fake
+    command: ["go", "run", "./cmd/fakeserver"]
+    # env:
+    #   API_TOKEN: ${FAKE_API_TOKEN}
+
+  # A streamable HTTP server. Set exactly one of command or url.
+  # - name: remote
+  #   url: http://127.0.0.1:9000/mcp
+  #   prefix: remote_     # needed if its tool names clash with another upstream
