@@ -81,20 +81,36 @@ type Outcome struct {
 	Err             string // decider, upstream or observer error, if any
 }
 
-// Pipeline wires a Decider and observers together.
+// OutcomeSink receives every Outcome after the call finishes: the audit trail
+// and the metrics. Record must not block the call path for long; it has no
+// error return because the call has already happened and a sink failure must
+// not change what the agent sees. Sinks report their own failures.
+type OutcomeSink interface {
+	Record(ctx context.Context, o Outcome)
+}
+
+// Options configures a Pipeline. The zero value is valid.
+type Options struct {
+	Log       *slog.Logger // nil discards logs
+	Observers []ResultObserver
+	Sinks     []OutcomeSink
+}
+
+// Pipeline wires a Decider, observers and sinks together.
 type Pipeline struct {
 	decider   Decider
 	observers []ResultObserver
+	sinks     []OutcomeSink
 	log       *slog.Logger
 	now       func() time.Time
 }
 
-// New builds a pipeline. A nil logger discards logs.
-func New(d Decider, log *slog.Logger, observers ...ResultObserver) *Pipeline {
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+// New builds a pipeline.
+func New(d Decider, opts Options) *Pipeline {
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Pipeline{decider: d, observers: observers, log: log, now: time.Now}
+	return &Pipeline{decider: d, observers: opts.Observers, sinks: opts.Sinks, log: opts.Log, now: time.Now}
 }
 
 // NewCallID returns a random 16-hex-character call identifier.
@@ -111,7 +127,7 @@ func NewCallID() string {
 // and carry on. Errors from exec are returned unchanged.
 func (p *Pipeline) Handle(ctx context.Context, call ToolCall, exec Executor) (*mcp.CallToolResult, error) {
 	out := Outcome{Call: call}
-	defer func() { p.logOutcome(ctx, out) }()
+	defer func() { p.finish(ctx, out) }()
 
 	start := p.now()
 	verdict, err := p.decide(ctx, call)
@@ -180,6 +196,17 @@ func blockedResult(v Verdict) *mcp.CallToolResult {
 		msg += fmt.Sprintf(" (policies: %v)", v.PolicyIDs)
 	}
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
+}
+
+// finish logs the outcome and hands it to every sink. The sinks get a context
+// that survives the request being cancelled, so a client hanging up right
+// after a call does not erase it from the audit trail.
+func (p *Pipeline) finish(ctx context.Context, o Outcome) {
+	p.logOutcome(ctx, o)
+	ctx = context.WithoutCancel(ctx)
+	for _, s := range p.sinks {
+		s.Record(ctx, o)
+	}
 }
 
 // logOutcome writes one line per call. Arguments are not logged: they can hold

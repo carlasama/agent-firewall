@@ -59,7 +59,7 @@ func connectAgent(t testing.TB, px *Proxy) *mcp.ClientSession {
 
 func newProxy(t testing.TB, d pipeline.Decider, ups ...Upstream) *Proxy {
 	t.Helper()
-	px, err := New(context.Background(), pipeline.New(d, nil), ups, Options{})
+	px, err := New(context.Background(), pipeline.New(d, pipeline.Options{}), ups, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestDeciderSeesCallDetails(t *testing.T) {
 func TestToolNameCollision(t *testing.T) {
 	a, _ := startFake(t, "a")
 	b, _ := startFake(t, "b")
-	_, err := New(context.Background(), pipeline.New(pipeline.AllowAll, nil), []Upstream{a, b}, Options{})
+	_, err := New(context.Background(), pipeline.New(pipeline.AllowAll, pipeline.Options{}), []Upstream{a, b}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "set a prefix") {
 		t.Fatalf("err = %v, want collision error", err)
 	}
@@ -259,7 +259,7 @@ func TestToolNameCollision(t *testing.T) {
 func TestPrefixRoutesToRightUpstream(t *testing.T) {
 	a, recA := startFake(t, "a")
 	b, recB := startFake(t, "b")
-	px, err := New(context.Background(), pipeline.New(pipeline.AllowAll, nil), []Upstream{a, b},
+	px, err := New(context.Background(), pipeline.New(pipeline.AllowAll, pipeline.Options{}), []Upstream{a, b},
 		Options{Prefixes: map[string]string{"b": "b_"}})
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestUpstreamErrorDoesNotLeakDetails(t *testing.T) {
 
 func TestBadUpstreamSchemaIsAnErrorNotAPanic(t *testing.T) {
 	stub := &stubUpstream{tools: []*mcp.Tool{{Name: "t", InputSchema: map[string]any{"type": "string"}}}}
-	_, err := New(context.Background(), pipeline.New(pipeline.AllowAll, nil), []Upstream{stub}, Options{})
+	_, err := New(context.Background(), pipeline.New(pipeline.AllowAll, pipeline.Options{}), []Upstream{stub}, Options{})
 	if err == nil {
 		t.Fatal("expected an error for a non-object input schema")
 	}

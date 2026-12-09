@@ -30,7 +30,7 @@ func (c *countingExec) run(context.Context) (*mcp.CallToolResult, error) {
 
 func TestAllowForwards(t *testing.T) {
 	exec := &countingExec{}
-	res, err := New(AllowAll, nil).Handle(context.Background(), testCall(), exec.run)
+	res, err := New(AllowAll, Options{}).Handle(context.Background(), testCall(), exec.run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestFailClosed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			exec := &countingExec{}
-			res, err := New(tt.decider, nil).Handle(tt.ctx, testCall(), exec.run)
+			res, err := New(tt.decider, Options{}).Handle(tt.ctx, testCall(), exec.run)
 			if err != nil {
 				t.Fatalf("blocked call must not be a protocol error, got %v", err)
 			}
@@ -95,7 +95,7 @@ func TestBlockedMessageNamesPolicies(t *testing.T) {
 	d := DeciderFunc(func(context.Context, ToolCall) (Verdict, error) {
 		return Verdict{Decision: Deny, Reason: "exfiltration", PolicyIDs: []string{"no-external-email"}}, nil
 	})
-	res, _ := New(d, nil).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	res, _ := New(d, Options{}).Handle(context.Background(), testCall(), (&countingExec{}).run)
 	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "no-external-email") {
 		t.Errorf("message %q does not name the policy", text)
 	}
@@ -103,7 +103,7 @@ func TestBlockedMessageNamesPolicies(t *testing.T) {
 
 func TestUpstreamErrorPropagates(t *testing.T) {
 	want := errors.New("connection reset")
-	_, err := New(AllowAll, nil).Handle(context.Background(), testCall(), func(context.Context) (*mcp.CallToolResult, error) {
+	_, err := New(AllowAll, Options{}).Handle(context.Background(), testCall(), func(context.Context) (*mcp.CallToolResult, error) {
 		return nil, want
 	})
 	if !errors.Is(err, want) {
@@ -125,11 +125,11 @@ func TestObserversSeeOnlyForwardedCalls(t *testing.T) {
 	obs := &recordingObserver{}
 	deny := DeciderFunc(func(context.Context, ToolCall) (Verdict, error) { return Verdict{Decision: Deny}, nil })
 
-	_, _ = New(deny, nil, obs).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	_, _ = New(deny, Options{Observers: []ResultObserver{obs}}).Handle(context.Background(), testCall(), (&countingExec{}).run)
 	if len(obs.seen) != 0 {
 		t.Fatal("observer saw a blocked call")
 	}
-	_, _ = New(AllowAll, nil, obs).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	_, _ = New(AllowAll, Options{Observers: []ResultObserver{obs}}).Handle(context.Background(), testCall(), (&countingExec{}).run)
 	if len(obs.seen) != 1 {
 		t.Fatalf("observer saw %d calls, want 1", len(obs.seen))
 	}
@@ -139,7 +139,7 @@ func TestObserverErrorStillReturnsResult(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	obs := &recordingObserver{err: errors.New("taint store down")}
-	res, err := New(AllowAll, log, obs).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	res, err := New(AllowAll, Options{Log: log, Observers: []ResultObserver{obs}}).Handle(context.Background(), testCall(), (&countingExec{}).run)
 	if err != nil || res.IsError {
 		t.Fatalf("res=%v err=%v", res, err)
 	}
@@ -151,7 +151,7 @@ func TestObserverErrorStillReturnsResult(t *testing.T) {
 func TestLogLineHasNoArguments(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
-	_, _ = New(AllowAll, log).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	_, _ = New(AllowAll, Options{Log: log}).Handle(context.Background(), testCall(), (&countingExec{}).run)
 
 	var line map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
@@ -179,12 +179,54 @@ func TestNewCallIDUnique(t *testing.T) {
 }
 
 func BenchmarkHandleAllowAll(b *testing.B) {
-	p := New(AllowAll, nil)
+	p := New(AllowAll, Options{})
 	call := testCall()
 	exec := func(context.Context) (*mcp.CallToolResult, error) { return okResult("x"), nil }
 	ctx := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
 		_, _ = p.Handle(ctx, call, exec)
+	}
+}
+
+type recordingSink struct {
+	got    []Outcome
+	ctxErr error
+}
+
+func (r *recordingSink) Record(ctx context.Context, o Outcome) {
+	r.got = append(r.got, o)
+	r.ctxErr = ctx.Err()
+}
+
+func TestSinksGetEveryOutcome(t *testing.T) {
+	sink := &recordingSink{}
+	deny := DeciderFunc(func(context.Context, ToolCall) (Verdict, error) {
+		return Verdict{Decision: Deny, PolicyIDs: []string{"p"}}, nil
+	})
+	_, _ = New(deny, Options{Sinks: []OutcomeSink{sink}}).Handle(context.Background(), testCall(), (&countingExec{}).run)
+	_, _ = New(AllowAll, Options{Sinks: []OutcomeSink{sink}}).Handle(context.Background(), testCall(), (&countingExec{}).run)
+
+	if len(sink.got) != 2 {
+		t.Fatalf("sink got %d outcomes", len(sink.got))
+	}
+	if sink.got[0].Forwarded || sink.got[0].Verdict.Decision != Deny {
+		t.Errorf("first outcome = %+v", sink.got[0])
+	}
+	if !sink.got[1].Forwarded || sink.got[1].Verdict.Decision != Allow {
+		t.Errorf("second outcome = %+v", sink.got[1])
+	}
+}
+
+func TestSinkContextSurvivesCancellation(t *testing.T) {
+	sink := &recordingSink{}
+	ctx, cancel := context.WithCancel(context.Background())
+	exec := func(context.Context) (*mcp.CallToolResult, error) {
+		cancel() // the client hangs up while the tool runs
+		return okResult("x"), nil
+	}
+	_, _ = New(AllowAll, Options{Sinks: []OutcomeSink{sink}}).Handle(ctx, testCall(), exec)
+	if sink.ctxErr != nil {
+		t.Fatalf("sink context was cancelled: %v", sink.ctxErr)
 	}
 }
