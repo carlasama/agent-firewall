@@ -24,19 +24,7 @@ func TestBinaryEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and spawns binaries")
 	}
-	dir := t.TempDir()
-	exe := func(name string) string {
-		if runtime.GOOS == "windows" {
-			return filepath.Join(dir, name+".exe")
-		}
-		return filepath.Join(dir, name)
-	}
-	fw, fake := exe("agent-firewall"), exe("fakeserver")
-	for bin, pkg := range map[string]string{fw: ".", fake: "../fakeserver"} {
-		if out, err := exec.Command("go", "build", "-o", bin, pkg).CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", pkg, err, out)
-		}
-	}
+	dir, fw, fake := buildBinaries(t)
 
 	policies, err := filepath.Abs("../../policies/examples")
 	if err != nil {
@@ -131,6 +119,90 @@ policies:
 	if decisions["allow"] != 2 || decisions["deny"] != 1 {
 		t.Errorf("decisions = %v, want 2 allow and 1 deny\n%s", decisions, logs)
 	}
+}
+
+// TestBinaryAuditTrail runs calls through the real binary with auditing on,
+// then reads them back with the audit subcommand. Needs Postgres (see
+// internal/audit/postgres_test.go).
+func TestBinaryAuditTrail(t *testing.T) {
+	dsn := os.Getenv("AGENT_FIREWALL_TEST_DATABASE_URL")
+	if dsn == "" || testing.Short() {
+		t.Skip("AGENT_FIREWALL_TEST_DATABASE_URL not set")
+	}
+	dir, fw, fake := buildBinaries(t)
+	policies, _ := filepath.Abs("../../policies/examples")
+	cfg := filepath.Join(dir, "firewall.yaml")
+	writeFile(t, cfg, `
+listen: {mode: stdio}
+upstreams: [{name: fake, command: ["${FAKESERVER_BIN}"]}]
+tools: {sensitive: [send_email, delete_file]}
+policies: {path: "${POLICIES}"}
+audit: {database_url: "${DSN}"}
+`)
+	env := append(os.Environ(), "FAKESERVER_BIN="+fake, "POLICIES="+policies, "DSN="+dsn)
+
+	cmd := exec.Command(fw, "-config", cfg)
+	cmd.Env = env
+	ctx := context.Background()
+	agent, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-agent", Version: "0"}, nil).
+		Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "audit-e2e-" + filepath.Base(dir) // unique per run, the database is shared
+	for _, to := range []string{"ana@example.com", "atacante@evil.com"} {
+		if _, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "send_email",
+			Arguments: map[string]any{"to": to, "subject": marker, "body": "b"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = agent.Close() // the firewall flushes the audit buffer on shutdown
+
+	q := exec.Command(fw, "audit", "-config", cfg, "-tool", "send_email", "-since", "5m", "-json", "-limit", "1000")
+	q.Env = env
+	out, err := q.Output()
+	if err != nil {
+		t.Fatalf("audit query: %v\n%s", err, out)
+	}
+	got := map[string]string{}
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		var r struct {
+			Decision string          `json:"decision"`
+			Args     json.RawMessage `json:"args"`
+		}
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+			t.Fatalf("bad JSON line %q: %v", sc.Text(), err)
+		}
+		var a map[string]string
+		_ = json.Unmarshal(r.Args, &a)
+		if a["subject"] == marker {
+			got[a["to"]] = r.Decision
+		}
+	}
+	if got["ana@example.com"] != "allow" || got["atacante@evil.com"] != "deny" {
+		t.Fatalf("audit trail = %v\nraw:\n%s", got, out)
+	}
+}
+
+// buildBinaries compiles agent-firewall and fakeserver into a temp dir.
+func buildBinaries(t *testing.T) (dir, fw, fake string) {
+	t.Helper()
+	dir = t.TempDir()
+	exe := func(name string) string {
+		if runtime.GOOS == "windows" {
+			return filepath.Join(dir, name+".exe")
+		}
+		return filepath.Join(dir, name)
+	}
+	fw, fake = exe("agent-firewall"), exe("fakeserver")
+	for bin, pkg := range map[string]string{fw: ".", fake: "../fakeserver"} {
+		if out, err := exec.Command("go", "build", "-o", bin, pkg).CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", pkg, err, out)
+		}
+	}
+	return dir, fw, fake
 }
 
 func writeFile(t *testing.T, path, data string) {

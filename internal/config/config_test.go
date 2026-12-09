@@ -163,3 +163,17 @@ func TestLoadResolvesPolicyPathAgainstConfigDir(t *testing.T) {
 		t.Errorf("policies.path = %q, want %q", c.Policies.Path, want)
 	}
 }
+
+// The example files users copy must stay valid as the schema evolves.
+func TestShippedConfigsParse(t *testing.T) {
+	env := envOf(map[string]string{"AGENT_FIREWALL_DATABASE_URL": "postgres://x"})
+	for _, path := range []string{"../../firewall.example.yaml", "../../deploy/firewall.compose.yaml"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse(raw, env); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
