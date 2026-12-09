@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,6 +18,7 @@ func TestParseDefaults(t *testing.T) {
 upstreams:
   - name: fake
     command: [fakeserver]
+policies: {path: p}
 `), noEnv)
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +33,7 @@ func TestParseExpandsEnv(t *testing.T) {
 upstreams:
   - name: remote
     url: https://tools.example/${PATH_PART}/mcp
+policies: {path: p}
 `), envOf(map[string]string{"PATH_PART": "v1"}))
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +57,7 @@ func TestParseEnvValuesCannotAlterStructure(t *testing.T) {
 upstreams:
   - name: fake
     command: ["${BIN}", "-v"]
+policies: {path: p}
 `), envOf(map[string]string{"BIN": val}))
 			if err != nil {
 				t.Fatal(err)
@@ -100,5 +105,61 @@ func TestParseErrors(t *testing.T) {
 				t.Fatalf("err = %v, want it to mention %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseNewSections(t *testing.T) {
+	c, err := Parse([]byte(`
+upstreams: [{name: a, url: x}]
+tools:
+  untrusted_sources: [read_email, fetch_url]
+  sensitive: [send_email, read_email]
+policies: {path: policies/}
+audit: {database_url: "${DB}"}
+metrics: {addr: "127.0.0.1:9090"}
+`), envOf(map[string]string{"DB": "postgres://u:p@h/db"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Audit.DatabaseURL != "postgres://u:p@h/db" || c.Audit.Buffer != 4096 || c.Metrics.Addr != "127.0.0.1:9090" {
+		t.Errorf("audit/metrics = %+v %+v", c.Audit, c.Metrics)
+	}
+	cls := c.Tools.Classes()
+	if got := cls["read_email"]; len(got) != 2 {
+		t.Errorf("read_email classes = %v, want both", got)
+	}
+	if got := cls["send_email"]; len(got) != 1 || got[0] != "sensitive" {
+		t.Errorf("send_email classes = %v", got)
+	}
+}
+
+func TestParseNewSectionErrors(t *testing.T) {
+	tests := []struct{ name, yaml, want string }{
+		{"missing policies", "upstreams: [{name: a, url: x}]", "policies.path"},
+		{"reserved prefix", "upstreams: [{name: a, url: x}]\npolicies: {path: p}\ntools: {sensitive: ['class:x']}", "reserved prefix"},
+		{"negative buffer", "upstreams: [{name: a, url: x}]\npolicies: {path: p}\naudit: {buffer: -1}", "audit.buffer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(tt.yaml), noEnv)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadResolvesPolicyPathAgainstConfigDir(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fw.yaml")
+	if err := os.WriteFile(path, []byte("upstreams: [{name: a, url: x}]\npolicies: {path: rules}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "rules"); c.Policies.Path != want {
+		t.Errorf("policies.path = %q, want %q", c.Policies.Path, want)
 	}
 }

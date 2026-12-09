@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -21,6 +23,53 @@ type Config struct {
 	Listen    Listen     `yaml:"listen"`
 	Log       Log        `yaml:"log"`
 	Upstreams []Upstream `yaml:"upstreams"`
+	Tools     Tools      `yaml:"tools"`
+	Policies  Policies   `yaml:"policies"`
+	Audit     Audit      `yaml:"audit"`
+	Metrics   Metrics    `yaml:"metrics"`
+}
+
+// Tools classifies tools by name (the name on the upstream, without prefix).
+// Each class becomes a Cedar action group: Action::"class:<name>".
+type Tools struct {
+	// UntrustedSources return content an attacker may control (email, web).
+	UntrustedSources []string `yaml:"untrusted_sources"`
+	// Sensitive have effects outside the agent (send, delete, pay).
+	Sensitive []string `yaml:"sensitive"`
+}
+
+// Classes returns tool name → class names.
+func (t Tools) Classes() map[string][]string {
+	out := map[string][]string{}
+	for _, n := range t.UntrustedSources {
+		out[n] = append(out[n], "untrusted_source")
+	}
+	for _, n := range t.Sensitive {
+		out[n] = append(out[n], "sensitive")
+	}
+	return out
+}
+
+// Policies locates the Cedar policy files.
+type Policies struct {
+	// Path is a .cedar file or a directory of them (not recursive). Relative
+	// paths are resolved against the config file's directory.
+	Path string `yaml:"path"`
+}
+
+// Audit configures the decision trail.
+type Audit struct {
+	// DatabaseURL is a Postgres connection string. Empty disables auditing,
+	// which the firewall reports loudly at start-up.
+	DatabaseURL string `yaml:"database_url"`
+	// Buffer is how many records may wait to be written. Defaults to 4096.
+	Buffer int `yaml:"buffer"`
+}
+
+// Metrics configures the Prometheus endpoint.
+type Metrics struct {
+	// Addr serves /metrics when set, e.g. "127.0.0.1:9090". Empty disables it.
+	Addr string `yaml:"addr"`
 }
 
 // Listen describes how the agent connects to the firewall.
@@ -62,7 +111,14 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
-	return Parse(raw, os.LookupEnv)
+	c, err := Parse(raw, os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(c.Policies.Path) {
+		c.Policies.Path = filepath.Join(filepath.Dir(path), c.Policies.Path)
+	}
+	return c, nil
 }
 
 // Parse decodes YAML, expands ${VAR} references with lookup, decodes strictly
@@ -144,6 +200,9 @@ func (c *Config) applyDefaults() {
 	if c.Log.Format == "" {
 		c.Log.Format = "json"
 	}
+	if c.Audit.Buffer == 0 {
+		c.Audit.Buffer = 4096
+	}
 }
 
 // Validate reports every problem it finds, not just the first.
@@ -182,6 +241,19 @@ func (c *Config) Validate() error {
 		}
 		if hasURL && len(u.Env) > 0 {
 			errs = append(errs, fmt.Errorf("%s (%s): env only applies to command upstreams", where, u.Name))
+		}
+	}
+	if c.Policies.Path == "" {
+		// Without policies Cedar denies everything; requiring the path makes that
+		// a start-up error instead of a confusing wall of blocked calls.
+		errs = append(errs, errors.New("policies.path is required"))
+	}
+	if c.Audit.Buffer < 0 {
+		errs = append(errs, errors.New("audit.buffer must be positive"))
+	}
+	for _, n := range append(slices.Clone(c.Tools.UntrustedSources), c.Tools.Sensitive...) {
+		if strings.HasPrefix(n, "class:") {
+			errs = append(errs, fmt.Errorf("tools: name %q uses the reserved prefix class:", n))
 		}
 	}
 	return errors.Join(errs...)
