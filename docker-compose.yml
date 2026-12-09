@@ -1,0 +1,37 @@
+# Local stack: Postgres for the audit trail and the firewall in HTTP mode.
+#
+#   cp .env.example .env
+#   docker compose up --build
+#
+# MCP endpoint: http://localhost:8080/mcp   Metrics: http://localhost:9090/metrics
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: firewall
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: firewall
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U firewall -d firewall"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  firewall:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AGENT_FIREWALL_DATABASE_URL: postgres://firewall:${POSTGRES_PASSWORD}@postgres:5432/firewall?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+
+volumes:
+  pgdata:

@@ -22,3 +22,23 @@ upstreams:
   # - name: remote
   #   url: http://127.0.0.1:9000/mcp
   #   prefix: remote_     # needed if its tool names clash with another upstream
+
+# Tool classes become Cedar action groups: Action::"class:untrusted_source",
+# Action::"class:sensitive". Names are the upstream's own (without prefix).
+tools:
+  untrusted_sources: [read_email, fetch_url]   # output an attacker may control
+  sensitive: [send_email, delete_file]         # effects outside the agent
+
+# A .cedar file or a directory of them. Relative to this file.
+policies:
+  path: policies/examples
+
+# Postgres decision trail. An unset ${VAR} is a start-up error: set the variable,
+# or delete this line to run without audit (the firewall warns at start-up).
+audit:
+  database_url: ${AGENT_FIREWALL_DATABASE_URL}
+  # buffer: 4096
+
+# Prometheus /metrics and /healthz. Empty disables.
+metrics:
+  addr: 127.0.0.1:9090

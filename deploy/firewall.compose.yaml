@@ -1,0 +1,27 @@
+# Configuration used by docker-compose.yml. The fake tool server runs inside
+# the firewall container as a stdio child process.
+listen:
+  mode: http
+  addr: 0.0.0.0:8080
+  path: /mcp
+
+log:
+  level: info
+  format: json
+
+upstreams:
+  - name: fake
+    command: ["/usr/local/bin/fakeserver"]
+
+tools:
+  untrusted_sources: [read_email, fetch_url]
+  sensitive: [send_email, delete_file]
+
+policies:
+  path: policies/examples   # relative to this file: /etc/agent-firewall/policies/examples
+
+audit:
+  database_url: ${AGENT_FIREWALL_DATABASE_URL}
+
+metrics:
+  addr: 0.0.0.0:9090
