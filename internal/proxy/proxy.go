@@ -39,6 +39,7 @@ type Proxy struct {
 	routes    map[string]Route
 	log       *slog.Logger
 	upstreams []Upstream
+	header    string
 
 	sessions sync.Map // *mcp.ServerSession → generated session id, for transports without one
 }
@@ -47,7 +48,10 @@ type Proxy struct {
 type Options struct {
 	// Prefixes maps upstream name → prefix added to its tool names.
 	Prefixes map[string]string
-	Log      *slog.Logger
+	// SessionHeader names the HTTP header that carries the agent session id.
+	// Defaults to X-Agent-Session.
+	SessionHeader string
+	Log           *slog.Logger
 }
 
 // New lists the tools of every upstream and registers them on a new server.
@@ -63,6 +67,10 @@ func New(ctx context.Context, p *pipeline.Pipeline, upstreams []Upstream, opts O
 		routes:    map[string]Route{},
 		upstreams: upstreams,
 		log:       opts.Log,
+		header:    opts.SessionHeader,
+	}
+	if px.header == "" {
+		px.header = DefaultSessionHeader
 	}
 	for _, u := range upstreams {
 		tools, err := u.Tools(ctx)
@@ -122,7 +130,7 @@ func (px *Proxy) handler(route Route) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		call := pipeline.ToolCall{
 			ID:        pipeline.NewCallID(),
-			SessionID: px.sessionID(req.Session),
+			SessionID: px.sessionID(req),
 			Upstream:  route.Upstream.Name(),
 			Tool:      route.Tool,
 			At:        time.Now().UTC(),
@@ -141,14 +149,36 @@ func (px *Proxy) handler(route Route) mcp.ToolHandler {
 	}
 }
 
-// sessionID returns the transport's session id when it has one (streamable
-// HTTP), otherwise a stable id generated per connection (stdio).
-func (px *Proxy) sessionID(ss *mcp.ServerSession) string {
+// DefaultSessionHeader carries the agent session id over HTTP.
+const DefaultSessionHeader = "X-Agent-Session"
+
+// sessionID identifies the agent session (docs/adr/0008-session-identity.md):
+//
+//   - HTTP with the session header: "hdr:<value>", if the value is valid;
+//   - HTTP without it: "mcp:<transport session id>", if the transport has one;
+//   - stdio: an id generated once per connection.
+//
+// An empty result means "unknown", and the pipeline denies the call. The
+// prefixes keep a header value from impersonating a transport id.
+func (px *Proxy) sessionID(req *mcp.CallToolRequest) string {
+	ss := req.Session
+	if req.Extra != nil && req.Extra.Header != nil {
+		if v := req.Extra.Header.Get(px.header); v != "" {
+			if !validSessionID(v) {
+				return ""
+			}
+			return "hdr:" + v
+		}
+		if ss != nil && ss.ID() != "" {
+			return "mcp:" + ss.ID()
+		}
+		return ""
+	}
 	if ss == nil {
-		return "unknown"
+		return ""
 	}
 	if id := ss.ID(); id != "" {
-		return id
+		return "mcp:" + id
 	}
 	if id, ok := px.sessions.Load(ss); ok {
 		return id.(string)
@@ -164,4 +194,21 @@ func (px *Proxy) Close() error {
 		errs = append(errs, u.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// validSessionID accepts 1 to 128 characters from a conservative set, so ids
+// are safe to log, store and show to approvers.
+func validSessionID(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-' || r == '_' || r == '.' || r == ':' || r == '@':
+		default:
+			return false
+		}
+	}
+	return true
 }
