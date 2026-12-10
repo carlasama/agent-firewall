@@ -212,3 +212,20 @@ func TestFromOutcomeApprovalAndBudget(t *testing.T) {
 		t.Errorf("no approval or budget: %+v", r)
 	}
 }
+
+func TestFromOutcomeTaint(t *testing.T) {
+	o := outcome("c", `{}`)
+	o.Call.Taint = pipeline.TaintState{Enabled: true, Exposed: true,
+		Fields: map[string][]string{"pa\x00th": {"path"}}, Sources: []string{"fake/fetch_url"}, TextOverlap: 12}
+	o.Withheld = true
+	r := FromOutcome(o)
+	if !r.Withheld || !json.Valid(r.Taint) || strings.Contains(string(r.Taint), `\u0000`) || !strings.Contains(string(r.Taint), "fake/fetch_url") {
+		t.Fatalf("taint = %s withheld = %v", r.Taint, r.Withheld)
+	}
+	if r := FromOutcome(outcome("c", `{}`)); r.Taint != nil {
+		t.Errorf("taint off but recorded: %s", r.Taint)
+	}
+	if q, _ := (Filter{Tainted: true}).build(); !strings.Contains(q, "taint ? 'fields'") {
+		t.Errorf("tainted filter: %s", q)
+	}
+}

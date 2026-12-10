@@ -43,6 +43,9 @@ type Record struct {
 	ApprovalWait     time.Duration `json:"approval_wait,omitempty"`
 	BudgetCalls      int64         `json:"budget_calls,omitempty"`
 	BudgetCostMicros int64         `json:"budget_cost_micros,omitempty"`
+	// Taint is the taint check result as JSON (nil when taint tracking is off).
+	Taint    json.RawMessage `json:"taint,omitempty"`
+	Withheld bool            `json:"withheld,omitempty"`
 }
 
 // FromOutcome builds a storable record. Everything an attacker can influence
@@ -73,6 +76,12 @@ func FromOutcome(o pipeline.Outcome) Record {
 		UpstreamLatency: o.UpstreamLatency,
 		At:              at,
 	}
+	if o.Call.Taint.Enabled {
+		if b, err := json.Marshal(o.Call.Taint); err == nil {
+			r.Taint = storableArgs(b) // field names come from the arguments
+		}
+	}
+	r.Withheld = o.Withheld
 	if o.Call.Budget.Enabled {
 		r.BudgetCalls, r.BudgetCostMicros = o.Call.Budget.Calls, o.Call.Budget.CostMicros
 	}

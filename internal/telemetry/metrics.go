@@ -23,6 +23,8 @@ type Metrics struct {
 	errors          *prometheus.CounterVec
 	approvals       *prometheus.CounterVec
 	approvalWait    prometheus.Histogram
+	tainted         *prometheus.CounterVec
+	withheld        *prometheus.CounterVec
 }
 
 // NewMetrics registers the firewall's metrics plus Go runtime and process
@@ -64,8 +66,16 @@ func NewMetrics() *Metrics {
 			Help:    "Time spent waiting for a human.",
 			Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 900, 3600},
 		}),
+		tainted: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_firewall_tainted_calls_total",
+			Help: "Calls with at least one argument carrying content from untrusted output, by tool and decision.",
+		}, []string{"tool", "decision"}),
+		withheld: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_firewall_withheld_outputs_total",
+			Help: "Tool outputs not returned to the agent because they could not be recorded for taint tracking.",
+		}, []string{"tool"}),
 	}
-	reg.MustRegister(m.decisions, m.blocksByPolicy, m.decisionLatency, m.upstreamLatency, m.errors, m.approvals, m.approvalWait,
+	reg.MustRegister(m.decisions, m.blocksByPolicy, m.decisionLatency, m.upstreamLatency, m.errors, m.approvals, m.approvalWait, m.tainted, m.withheld,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -82,6 +92,12 @@ func (m *Metrics) Record(_ context.Context, o pipeline.Outcome) {
 		for _, id := range o.Verdict.PolicyIDs {
 			m.blocksByPolicy.WithLabelValues(id).Inc()
 		}
+	}
+	if o.Call.Taint.Tainted() {
+		m.tainted.WithLabelValues(o.Call.Tool, d).Inc()
+	}
+	if o.Withheld {
+		m.withheld.WithLabelValues(o.Call.Tool).Inc()
 	}
 	if a := o.Approval; a != nil {
 		result := "failed"

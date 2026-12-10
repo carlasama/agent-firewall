@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -81,6 +82,7 @@ var columns = []string{
 	"call_id", "session_id", "upstream", "tool", "args", "decision", "policy_ids", "reason",
 	"forwarded", "tool_error", "error", "decision_latency_us", "upstream_latency_us", "created_at",
 	"approval_result", "approval_by", "approval_wait_us", "budget_calls", "budget_cost_micros",
+	"taint", "withheld",
 }
 
 func row(r Record) []any {
@@ -92,6 +94,7 @@ func row(r Record) []any {
 		r.CallID, r.SessionID, r.Upstream, r.Tool, string(r.Args), r.Decision, ids, r.Reason,
 		r.Forwarded, r.ToolError, r.Error, r.DecisionLatency.Microseconds(), r.UpstreamLatency.Microseconds(), r.At,
 		r.ApprovalResult, r.ApprovalBy, r.ApprovalWait.Microseconds(), r.BudgetCalls, r.BudgetCostMicros,
+		nullJSON(r.Taint), r.Withheld,
 	}
 }
 
@@ -129,7 +132,8 @@ type Filter struct {
 	PolicyID  string
 	Since     time.Time
 	Until     time.Time
-	Limit     int // default 100, max 10000
+	Limit     int  // default 100, max 10000
+	Tainted   bool // only calls with at least one tainted argument
 }
 
 // build returns the SQL and arguments for f, newest first.
@@ -151,6 +155,9 @@ func (f Filter) build() (string, []any) {
 	}
 	if f.PolicyID != "" {
 		add("$%d = ANY(policy_ids)", f.PolicyID)
+	}
+	if f.Tainted {
+		where = append(where, "taint ? 'fields'")
 	}
 	if !f.Since.IsZero() {
 		add("created_at >= $%d", f.Since)
@@ -184,14 +191,15 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Record, error) {
 	var out []Record
 	for rows.Next() {
 		var r Record
-		var args []byte
+		var args, taint []byte
 		var decUS, upUS, apUS int64
 		if err := rows.Scan(&r.CallID, &r.SessionID, &r.Upstream, &r.Tool, &args, &r.Decision, &r.PolicyIDs,
 			&r.Reason, &r.Forwarded, &r.ToolError, &r.Error, &decUS, &upUS, &r.At,
-			&r.ApprovalResult, &r.ApprovalBy, &apUS, &r.BudgetCalls, &r.BudgetCostMicros); err != nil {
+			&r.ApprovalResult, &r.ApprovalBy, &apUS, &r.BudgetCalls, &r.BudgetCostMicros, &taint, &r.Withheld); err != nil {
 			return nil, fmt.Errorf("audit query: %w", err)
 		}
 		r.Args = args
+		r.Taint = taint
 		r.DecisionLatency = time.Duration(decUS) * time.Microsecond
 		r.UpstreamLatency = time.Duration(upUS) * time.Microsecond
 		r.ApprovalWait = time.Duration(apUS) * time.Microsecond
@@ -206,4 +214,12 @@ func (s *Store) Ping(ctx context.Context) error {
 		return errors.New("audit disabled")
 	}
 	return s.pool.Ping(ctx)
+}
+
+// nullJSON stores an absent value as SQL NULL.
+func nullJSON(b json.RawMessage) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
 }

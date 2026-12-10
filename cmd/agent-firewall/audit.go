@@ -27,6 +27,7 @@ func runAudit(ctx context.Context, args []string, out io.Writer) error {
 	fs.StringVar(&f.Tool, "tool", "", "only this tool")
 	fs.StringVar(&f.Decision, "decision", "", "only this decision: allow, deny or require_approval")
 	fs.StringVar(&f.PolicyID, "policy", "", "only calls decided by this policy id")
+	fs.BoolVar(&f.Tainted, "tainted", false, "only calls whose arguments carried content from untrusted tool output")
 	since := fs.Duration("since", 0, "only the last duration, e.g. 1h")
 	fs.IntVar(&f.Limit, "limit", 50, "maximum records (newest first, at most 10000)")
 	asJSON := fs.Bool("json", false, "print one JSON object per line, including arguments")

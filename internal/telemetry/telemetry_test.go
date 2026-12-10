@@ -42,6 +42,11 @@ func TestMetricsRecord(t *testing.T) {
 		Verdict:  pipeline.Verdict{Decision: pipeline.Deny},
 		Approval: &pipeline.ApprovalOutcome{Result: pipeline.ApprovalResult{TimedOut: true}, Wait: 2 * time.Minute},
 	})
+	m.Record(ctx, pipeline.Outcome{
+		Call:     pipeline.ToolCall{Tool: "fetch_url", Upstream: "fake", Taint: pipeline.TaintState{Enabled: true, Fields: map[string][]string{"url": {"host"}}}},
+		Verdict:  pipeline.Verdict{Decision: pipeline.Allow},
+		Withheld: true,
+	})
 	m.GaugeFunc("agent_firewall_audit_dropped", "test", func() float64 { return 7 })
 
 	body := scrape(t, m)
@@ -50,12 +55,14 @@ func TestMetricsRecord(t *testing.T) {
 		`agent_firewall_decisions_total{decision="deny",tool="send_email"} 1`,
 		`agent_firewall_blocks_by_policy_total{policy="default-deny"} 2`,
 		`agent_firewall_blocks_by_policy_total{policy="fetch-no-internal-network"} 1`,
-		`agent_firewall_decision_duration_seconds_count 4`,
+		`agent_firewall_decision_duration_seconds_count 5`,
 		`agent_firewall_upstream_duration_seconds_count{upstream="fake"} 1`,
 		`agent_firewall_errors_total{stage="decision"} 1`,
 		`agent_firewall_audit_dropped 7`,
 		`agent_firewall_approvals_total{result="timed_out"} 1`,
 		`agent_firewall_approval_wait_seconds_count 1`,
+		`agent_firewall_tainted_calls_total{decision="allow",tool="fetch_url"} 1`,
+		`agent_firewall_withheld_outputs_total{tool="fetch_url"} 1`,
 		`go_goroutines`,
 	} {
 		if !strings.Contains(body, want) {

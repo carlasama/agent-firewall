@@ -157,3 +157,38 @@ func TestPostgresApprovalAndBudgetColumns(t *testing.T) {
 		t.Fatalf("record = %+v", r)
 	}
 }
+
+func TestPostgresTaintColumns(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	tainted := pipeline.TaintState{Enabled: true, Exposed: true, Fields: map[string][]string{"path": {"path"}}, Sources: []string{"fake/fetch_url"}}
+	s.Record(ctx, pipeline.Outcome{
+		Call:    pipeline.ToolCall{ID: "t1", SessionID: "s", Tool: "delete_file", At: time.Now(), Taint: tainted},
+		Verdict: pipeline.Verdict{Decision: pipeline.Deny},
+	})
+	s.Record(ctx, pipeline.Outcome{
+		Call:    pipeline.ToolCall{ID: "t2", SessionID: "s", Tool: "read_email", At: time.Now(), Taint: pipeline.TaintState{Enabled: true, Exposed: true}},
+		Verdict: pipeline.Verdict{Decision: pipeline.Allow}, Forwarded: true, Withheld: true,
+	})
+	s.Record(ctx, pipeline.Outcome{
+		Call:    pipeline.ToolCall{ID: "t3", SessionID: "s", Tool: "read_email", At: time.Now()},
+		Verdict: pipeline.Verdict{Decision: pipeline.Allow},
+	})
+	flush(t, s, 3)
+	got, err := s.Query(ctx, Filter{Tainted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].CallID != "t1" || !strings.Contains(string(got[0].Taint), `"path"`) {
+		t.Fatalf("tainted query = %+v", got)
+	}
+	all, _ := s.Query(ctx, Filter{})
+	for _, r := range all {
+		if r.CallID == "t2" && !r.Withheld {
+			t.Error("withheld lost")
+		}
+		if r.CallID == "t3" && r.Taint != nil {
+			t.Errorf("taint off stored as %s", r.Taint)
+		}
+	}
+}
