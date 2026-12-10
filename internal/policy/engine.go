@@ -6,7 +6,13 @@
 //	action     Action::"<tool>"            in Action::"class:<class>" for each class in the config
 //	resource   Tool::"<upstream>/<tool>"   in Upstream::"<upstream>"
 //	context    { tool: String, upstream: String, args: Record,
-//	             budget?: { calls, max_calls, cost_micros, max_cost_micros: Long } }
+//	             budget?: { calls, max_calls, cost_micros, max_cost_micros: Long },
+//	             taint?:  { tainted: Bool, exposed: Bool, sources: Set<String>,
+//	                        fields: { <argument>: Set<String> }, text_overlap: Long } }
+//
+// taint.fields lists each top-level argument carrying content from untrusted
+// output, with the kinds of match: "email", "url", "host", "path", "id",
+// "text" (docs/adr/0011-taint-tracking.md).
 //
 // Cedar's own rules apply: no matching permit means deny, and any matching
 // forbid beats every permit. On top of that, this package adds two rules
@@ -178,6 +184,19 @@ func (e *Engine) Decide(_ context.Context, call pipeline.ToolCall) (pipeline.Ver
 			"max_cost_micros": cedar.Long(b.MaxCostMicros),
 		})
 	}
+	if t := call.Taint; t.Enabled {
+		fields := cedar.RecordMap{}
+		for name, kinds := range t.Fields {
+			fields[cedar.String(name)] = stringSet(kinds)
+		}
+		ctxMap["taint"] = cedar.NewRecord(cedar.RecordMap{
+			"tainted":      cedar.Boolean(t.Tainted()),
+			"exposed":      cedar.Boolean(t.Exposed),
+			"fields":       cedar.NewRecord(fields),
+			"sources":      stringSet(t.Sources),
+			"text_overlap": cedar.Long(t.TextOverlap),
+		})
+	}
 	req := cedar.Request{
 		Principal: cedar.NewEntityUID(typeSession, cedar.String(call.SessionID)),
 		Action:    cedar.NewEntityUID(typeAction, cedar.String(call.Tool)),
@@ -250,4 +269,12 @@ func (e *Engine) entitiesFor(upstream, tool string) cedar.EntityMap {
 	}
 	actual, _ := e.entities.LoadOrStore(key, m)
 	return actual.(cedar.EntityMap)
+}
+
+func stringSet(ss []string) cedar.Set {
+	vals := make([]cedar.Value, len(ss))
+	for i, s := range ss {
+		vals[i] = cedar.String(s)
+	}
+	return cedar.NewSet(vals...)
 }

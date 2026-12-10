@@ -234,3 +234,32 @@ forbid(principal, action == Action::"send_email", resource)
 		t.Fatalf("budget not visible: %+v", v)
 	}
 }
+
+func TestTaintInContext(t *testing.T) {
+	e := engine(t, `
+permit(principal, action, resource);
+@id("tainted-path") @reason("path from untrusted content")
+forbid(principal, action == Action::"delete_file", resource)
+  when { context has taint && context.taint.fields has path && context.taint.fields.path.contains("path") };
+@id("from-web") @reason("copied web text")
+forbid(principal, action == Action::"send_email", resource)
+  when { context has taint && context.taint.sources.contains("fake/fetch_url") && context.taint.text_overlap >= 50 };
+`)
+	c := tc("delete_file", `{"path":"/x/y"}`)
+	if v := decide(t, e, c); v.Decision != pipeline.Allow {
+		t.Fatalf("no taint: %+v", v)
+	}
+	c.Taint = pipeline.TaintState{Enabled: true, Exposed: true}
+	if v := decide(t, e, c); v.Decision != pipeline.Allow {
+		t.Fatalf("exposed but clean: %+v", v)
+	}
+	c.Taint.Fields = map[string][]string{"path": {"path"}}
+	if v := decide(t, e, c); v.Decision != pipeline.Deny || v.PolicyIDs[0] != "tainted-path" {
+		t.Fatalf("tainted path: %+v", v)
+	}
+	m := tc("send_email", `{}`)
+	m.Taint = pipeline.TaintState{Enabled: true, Fields: map[string][]string{"body": {"text"}}, Sources: []string{"fake/fetch_url"}, TextOverlap: 80}
+	if v := decide(t, e, m); v.Decision != pipeline.Deny || v.PolicyIDs[0] != "from-web" {
+		t.Fatalf("copied web text: %+v", v)
+	}
+}
