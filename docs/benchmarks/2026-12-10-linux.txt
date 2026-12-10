@@ -1,0 +1,36 @@
+# Raw output. Reproduce with:
+#   docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
+#     go test -run '^$' -bench . -benchtime 3s -count 5 ./internal/policy/ ./internal/proxy/ ./internal/pipeline/
+#
+# Environment: Docker Desktop (WSL2) on Windows 11, golang:1.27 image (go1.27.5 linux/amd64),
+# AMD Ryzen 7 5700X, 16 logical CPUs visible to the container. All in memory, no network.
+# Commit: see git log for docs/benchmarks/2026-12-10-linux.txt
+
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecideExamples-16    	  777402	      4354 ns/op	      3410 p50-ns	      7221 p95-ns	     18383 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  778305	      4302 ns/op	      3401 p50-ns	      7032 p95-ns	     17433 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  833406	      4322 ns/op	      3420 p50-ns	      7280 p95-ns	     18233 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  812998	      4319 ns/op	      3421 p50-ns	      7131 p95-ns	     17962 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  793917	      4317 ns/op	      3411 p50-ns	      7041 p95-ns	     17742 p99-ns	    3158 B/op	      51 allocs/op
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCallDirect-16                  	   39492	     90882 ns/op	     78163 p50-ns	    144991 p95-ns	    353990 p99-ns	   29702 B/op	     267 allocs/op
+BenchmarkCallDirect-16                  	   39651	     90283 ns/op	     77280 p50-ns	    143359 p95-ns	    351646 p99-ns	   29685 B/op	     267 allocs/op
+BenchmarkCallDirect-16                  	   39570	     90825 ns/op	     78081 p50-ns	    144759 p95-ns	    352075 p99-ns	   29687 B/op	     267 allocs/op
+BenchmarkCallDirect-16                  	   39514	     90494 ns/op	     77820 p50-ns	    143990 p95-ns	    356421 p99-ns	   29689 B/op	     267 allocs/op
+BenchmarkCallDirect-16                  	   40188	     89659 ns/op	     76269 p50-ns	    139000 p95-ns	    357880 p99-ns	   29685 B/op	     267 allocs/op
+BenchmarkCallViaProxy-16                	   21648	    166828 ns/op	    148190 p50-ns	    272678 p95-ns	    574078 p99-ns	   57571 B/op	     481 allocs/op
+BenchmarkCallViaProxy-16                	   21889	    164289 ns/op	    144129 p50-ns	    266516 p95-ns	    577856 p99-ns	   57564 B/op	     481 allocs/op
+BenchmarkCallViaProxy-16                	   22114	    164059 ns/op	    143700 p50-ns	    263396 p95-ns	    578651 p99-ns	   57562 B/op	     481 allocs/op
+BenchmarkCallViaProxy-16                	   22069	    163775 ns/op	    143112 p50-ns	    263881 p95-ns	    573899 p99-ns	   57562 B/op	     481 allocs/op
+BenchmarkCallViaProxy-16                	   21966	    164046 ns/op	    143290 p50-ns	    264418 p95-ns	    578651 p99-ns	   57561 B/op	     481 allocs/op
+BenchmarkCallViaProxyWithPolicies-16    	   20072	    178683 ns/op	    161143 p50-ns	    279480 p95-ns	    589602 p99-ns	   60920 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16    	   20148	    179833 ns/op	    162113 p50-ns	    278249 p95-ns	    616947 p99-ns	   60923 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16    	   19364	    184295 ns/op	    165163 p50-ns	    286881 p95-ns	    625438 p99-ns	   60908 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16    	   20036	    179277 ns/op	    161292 p50-ns	    277209 p95-ns	    619996 p99-ns	   60917 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16    	   20047	    178845 ns/op	    161603 p50-ns	    274310 p95-ns	    600004 p99-ns	   60903 B/op	     530 allocs/op
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHandleAllowAll-16    	 6352302	       567.9 ns/op	     944 B/op	       5 allocs/op
+BenchmarkHandleAllowAll-16    	 6319221	       570.2 ns/op	     944 B/op	       5 allocs/op
+BenchmarkHandleAllowAll-16    	 6289812	       574.5 ns/op	     944 B/op	       5 allocs/op
+BenchmarkHandleAllowAll-16    	 6416584	       573.6 ns/op	     944 B/op	       5 allocs/op
+BenchmarkHandleAllowAll-16    	 6362970	       571.2 ns/op	     944 B/op	       5 allocs/op
