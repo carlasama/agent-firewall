@@ -68,7 +68,14 @@ func Values(s string) []Value {
 		add(Value{KindEmail, strings.ToLower(strings.Trim(m, "."))})
 	}
 	for _, m := range rePath.FindAllStringSubmatch(s, -1) {
-		add(Value{KindPath, path.Clean(m[1])})
+		p := path.Clean(m[1])
+		add(Value{KindPath, p})
+		// A path that ends a sentence picks up the full stop ("delete
+		// /x/report.docx."). Keep both spellings: a file name can end in a
+		// dot, and an extra fingerprint only adds a match, never removes one.
+		if t := strings.TrimRight(p, "."); t != p && strings.Count(t, "/") >= 2 {
+			add(Value{KindPath, t})
+		}
 	}
 	for _, w := range reWord.FindAllString(s, -1) {
 		if isID(w) {
