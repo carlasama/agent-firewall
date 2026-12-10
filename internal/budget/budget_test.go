@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/carlasama/agent-firewall/internal/pipeline"
+	"github.com/carlasama/agent-firewall/internal/redisx"
 )
 
 // newBudget runs against a real Redis when AGENT_FIREWALL_TEST_REDIS_URL is
@@ -25,7 +26,9 @@ func newBudget(t *testing.T, cfg Config) (*Redis, *miniredis.Miniredis) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.client.FlushDB(context.Background()).Err(); err != nil {
+		// Delete only this package's keys: other packages' tests share the
+		// database and run in parallel.
+		if err := deleteKeys(r.client, "agent-firewall:budget:*"); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = r.Close() })
@@ -178,7 +181,7 @@ func TestUnresponsiveRedisFailsFast(t *testing.T) {
 			defer c.Close() // hold the connection open, say nothing
 		}
 	}()
-	r := New(redis.NewClient(&redis.Options{Addr: ln.Addr().String(), MaxRetries: -1, ContextTimeoutEnabled: true}),
+	r := New(redis.NewClient(redisx.Configure(&redis.Options{Addr: ln.Addr().String()})),
 		Config{MaxCalls: 5, OpTimeout: 100 * time.Millisecond})
 	defer r.Close()
 	start := time.Now()
@@ -191,4 +194,15 @@ func TestUnresponsiveRedisFailsFast(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("took %v", d)
 	}
+}
+
+func deleteKeys(c *redis.Client, pattern string) error {
+	ctx := context.Background()
+	iter := c.Scan(ctx, 0, pattern, 1000).Iterator()
+	for iter.Next(ctx) {
+		if err := c.Del(ctx, iter.Val()).Err(); err != nil {
+			return err
+		}
+	}
+	return iter.Err()
 }

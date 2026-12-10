@@ -16,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/carlasama/agent-firewall/internal/pipeline"
+	"github.com/carlasama/agent-firewall/internal/redisx"
 )
 
 // Config holds the limits. Zero MaxCalls or MaxCostMicros means unlimited in
@@ -47,30 +48,15 @@ type Redis struct {
 
 // Open connects to url (redis://...) and checks the connection.
 func Open(ctx context.Context, url string, cfg Config) (*Redis, error) {
-	opt, err := redis.ParseURL(url)
+	c, err := redisx.Open(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("budget: %w", err)
 	}
-	// No retries: Consume is not idempotent, and a retry after a read timeout
-	// could count one call twice. A failure denies the call instead (fail
-	// closed), and the agent may try again.
-	opt.MaxRetries = -1
-	// Without this the client ignores context deadlines and waits out its own
-	// 5s socket timeouts, holding every call while Redis hangs.
-	opt.ContextTimeoutEnabled = true
-	if opt.DialTimeout == 0 || opt.DialTimeout > time.Second {
-		opt.DialTimeout = time.Second
-	}
-	r := New(redis.NewClient(opt), cfg)
-	if err := r.client.Ping(ctx).Err(); err != nil {
-		_ = r.client.Close()
-		return nil, fmt.Errorf("budget: connect: %w", err)
-	}
-	return r, nil
+	return New(c, cfg), nil
 }
 
 // New wraps an existing client. Give it ContextTimeoutEnabled and MaxRetries -1,
-// as Open does, or OpTimeout is not enforced.
+// as redisx.Configure does, or OpTimeout is not enforced.
 func New(client *redis.Client, cfg Config) *Redis {
 	if cfg.Window <= 0 {
 		cfg.Window = 24 * time.Hour
