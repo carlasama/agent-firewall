@@ -106,3 +106,17 @@ func TestClientDenyAndTimeout(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 }
+
+func TestViewShowsTaint(t *testing.T) {
+	req := request("c1")
+	if v := ToView(Pending{Request: req}); v.Taint != "" {
+		t.Errorf("clean call shows taint %q", v.Taint)
+	}
+	req.Call.Taint = pipeline.TaintState{Enabled: true,
+		Fields:  map[string][]string{"path": {"path"}, "note\x1b[2J": {"text"}},
+		Sources: []string{"fake/fetch_url"}}
+	v := ToView(Pending{Request: req})
+	if !strings.Contains(v.Taint, "path (path)") || !strings.Contains(v.Taint, "from fake/fetch_url") || strings.ContainsRune(v.Taint, 0x1b) {
+		t.Errorf("taint = %q", v.Taint)
+	}
+}

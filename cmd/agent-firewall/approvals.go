@@ -85,8 +85,12 @@ func runApprovals(ctx context.Context, args []string, out io.Writer) error {
 // line of this tool's own output.
 func printView(out io.Writer, v approval.View) {
 	fmt.Fprintf(out, "── approval %s ── waiting since %s\n", v.ID, v.WaitingSince.Local().Format("15:04:05"))
-	fmt.Fprintf(out, "  session:  %s\n  tool:     %s/%s\n  policies: %s\n  reason:   %s\n  arguments:\n",
+	fmt.Fprintf(out, "  session:  %s\n  tool:     %s/%s\n  policies: %s\n  reason:   %s\n",
 		v.SessionID, v.Upstream, v.Tool, strings.Join(v.PolicyIDs, ", "), v.Reason)
+	if v.Taint != "" {
+		fmt.Fprintf(out, "  untrusted content in: %s\n", v.Taint)
+	}
+	fmt.Fprintln(out, "  arguments:")
 	for _, line := range strings.Split(v.Args, "\n") {
 		fmt.Fprintf(out, "    │ %s\n", line)
 	}

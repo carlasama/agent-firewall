@@ -1,6 +1,8 @@
 package approval
 
 import (
+	"github.com/carlasama/agent-firewall/internal/pipeline"
+
 	"bytes"
 	"context"
 	"crypto/subtle"
@@ -10,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -17,13 +20,16 @@ import (
 // View is a pending request as the control API shows it. Every text field is
 // already safe to print (see ForDisplay).
 type View struct {
-	ID           string    `json:"id"`
-	SessionID    string    `json:"session_id"`
-	Upstream     string    `json:"upstream"`
-	Tool         string    `json:"tool"`
-	Args         string    `json:"args"`
-	PolicyIDs    []string  `json:"policy_ids"`
-	Reason       string    `json:"reason"`
+	ID        string   `json:"id"`
+	SessionID string   `json:"session_id"`
+	Upstream  string   `json:"upstream"`
+	Tool      string   `json:"tool"`
+	Args      string   `json:"args"`
+	PolicyIDs []string `json:"policy_ids"`
+	Reason    string   `json:"reason"`
+	// Taint summarises arguments that carried untrusted content, e.g.
+	// "path (path) from fake/fetch_url". Empty when none did.
+	Taint        string    `json:"taint,omitempty"`
 	WaitingSince time.Time `json:"waiting_since"`
 }
 
@@ -44,6 +50,7 @@ func ToView(p Pending) View {
 		Args:         ForDisplay(prettyJSON(r.Call.Args), maxArgsDisplay),
 		PolicyIDs:    ids,
 		Reason:       ForDisplay(r.Verdict.Reason, 300),
+		Taint:        ForDisplay(taintSummary(r.Call.Taint), 300),
 		WaitingSince: p.Since,
 	}
 }
@@ -166,4 +173,22 @@ func (c Client) Resolve(ctx context.Context, id string, approve bool, by string)
 		d = "approve"
 	}
 	return c.do(ctx, http.MethodPost, "/v1/approvals/"+url.PathEscape(id), resolveBody{Decision: d, By: by}, nil)
+}
+
+// taintSummary renders which arguments came from untrusted output, so the
+// person approving knows why the call is suspect.
+func taintSummary(t pipeline.TaintState) string {
+	if !t.Tainted() {
+		return ""
+	}
+	names := make([]string, 0, len(t.Fields))
+	for name := range t.Fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, len(names))
+	for i, name := range names {
+		parts[i] = name + " (" + strings.Join(t.Fields[name], ", ") + ")"
+	}
+	return strings.Join(parts, "; ") + " from " + strings.Join(t.Sources, ", ")
 }

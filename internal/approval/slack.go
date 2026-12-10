@@ -105,6 +105,9 @@ func requestBlocks(req pipeline.ApprovalRequest, actions bool, outcome string) [
 	v := ToView(Pending{Request: req})
 	summary := fmt.Sprintf("Session: %s\nUpstream: %s\nPolicies: %s\nReason: %s",
 		v.SessionID, v.Upstream, strings.Join(v.PolicyIDs, ", "), v.Reason)
+	if v.Taint != "" {
+		summary += "\nUntrusted content in: " + v.Taint
+	}
 	blocks := []any{
 		map[string]any{"type": "header", "text": plain(ForDisplay("Approval needed: "+v.Tool, 140))},
 		map[string]any{"type": "section", "text": plain(ForDisplay(summary, 2900))},
