@@ -75,3 +75,16 @@ approval:
   #   channel: C0123456789
   #   signing_secret: ${SLACK_SIGNING_SECRET}
   #   approvers: [U0123456789]                 # Slack user ids allowed to click
+
+# Taint tracking: on whenever tools.untrusted_sources is set. Output of those
+# tools is fingerprinted (exact values and word n-grams, never the raw text),
+# and later arguments are compared with it; policies see the result as
+# context.taint. If output cannot be recorded, it is withheld from the agent.
+# See ADR 0011 for what this does and does not catch.
+taint:
+  redis_url: ${AGENT_FIREWALL_REDIS_URL}   # delete to keep fingerprints in memory (lost on restart)
+  # ngram_size: 5
+  # min_ngram_matches: 3
+  # text_overlap_percent: 25
+  # max_fingerprints_per_session: 200000
+  # ttl: 24h                 # after the session's last activity

@@ -39,3 +39,6 @@ approval:
   control:
     addr: 0.0.0.0:9091   # published on 127.0.0.1 only, see docker-compose.yml
     token: ${AGENT_FIREWALL_CONTROL_TOKEN}
+
+taint:
+  redis_url: ${AGENT_FIREWALL_REDIS_URL}
