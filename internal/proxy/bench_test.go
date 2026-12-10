@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/carlasama/agent-firewall/internal/benchutil"
+	"github.com/carlasama/agent-firewall/internal/budget"
 	"github.com/carlasama/agent-firewall/internal/pipeline"
 	"github.com/carlasama/agent-firewall/internal/policy"
 )
@@ -38,9 +39,15 @@ func BenchmarkCallDirect(b *testing.B) {
 	samples.Report(b)
 }
 
-func benchViaProxy(b *testing.B, d pipeline.Decider) {
+func benchViaProxy(b *testing.B, d pipeline.Decider) { benchViaProxyOpts(b, d, pipeline.Options{}) }
+
+func benchViaProxyOpts(b *testing.B, d pipeline.Decider, opts pipeline.Options) {
 	up, _ := startFake(b, "fake")
-	agent := connectAgent(b, newProxy(b, d, up))
+	px, err := New(context.Background(), pipeline.New(d, opts), []Upstream{up}, Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	agent := connectAgent(b, px)
 	ctx := context.Background()
 	params := &mcp.CallToolParams{Name: "read_email", Arguments: benchArgs}
 	samples := benchutil.NewSamples(1 << 18)
@@ -59,6 +66,26 @@ func benchViaProxy(b *testing.B, d pipeline.Decider) {
 func BenchmarkCallViaProxy(b *testing.B) { benchViaProxy(b, pipeline.AllowAll) }
 
 func BenchmarkCallViaProxyWithPolicies(b *testing.B) {
+	benchViaProxy(b, examplePolicies(b))
+}
+
+// BenchmarkCallViaProxyWithPoliciesAndBudget adds the session budget: two Redis
+// round trips per call (Peek and Consume). It needs a real Redis, set
+// AGENT_FIREWALL_TEST_REDIS_URL; the numbers depend on where Redis runs.
+func BenchmarkCallViaProxyWithPoliciesAndBudget(b *testing.B) {
+	url := os.Getenv("AGENT_FIREWALL_TEST_REDIS_URL")
+	if url == "" {
+		b.Skip("AGENT_FIREWALL_TEST_REDIS_URL not set")
+	}
+	lim, err := budget.Open(context.Background(), url, budget.Config{MaxCalls: 1 << 62, Window: time.Hour})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer lim.Close()
+	benchViaProxyOpts(b, examplePolicies(b), pipeline.Options{Budget: lim})
+}
+
+func examplePolicies(b *testing.B) *policy.Engine {
 	e, err := policy.Load("../../policies/examples", map[string][]string{
 		"read_email": {"untrusted_source"}, "fetch_url": {"untrusted_source"},
 		"send_email": {"sensitive"}, "delete_file": {"sensitive"},
@@ -66,5 +93,5 @@ func BenchmarkCallViaProxyWithPolicies(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	benchViaProxy(b, e)
+	return e
 }

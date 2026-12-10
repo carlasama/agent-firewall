@@ -1,0 +1,18 @@
+Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+go version go1.27.5 linux/amd64
+16
+go: downloading github.com/redis/go-redis/v9 v9.24.1
+go: downloading go.uber.org/atomic v1.12.0
+go: downloading github.com/cespare/xxhash/v2 v2.3.0
+goos: linux
+goarch: amd64
+pkg: github.com/carlasama/agent-firewall/internal/proxy
+cpu: AMD Ryzen 7 5700X 8-Core Processor             
+BenchmarkCallViaProxyWithPolicies-16             	   20000	    167153 ns/op	    144474 p50-ns	    264436 p95-ns	    611789 p99-ns	   60782 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16             	   20000	    166224 ns/op	    143974 p50-ns	    256421 p95-ns	    596716 p99-ns	   60744 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16             	   20000	    166837 ns/op	    144664 p50-ns	    258655 p95-ns	    595197 p99-ns	   60737 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndBudget-16    	   20000	    531928 ns/op	    513541 p50-ns	    644881 p95-ns	    979527 p99-ns	   63950 B/op	     598 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndBudget-16    	   20000	    528700 ns/op	    510679 p50-ns	    642657 p95-ns	    961529 p99-ns	   63926 B/op	     598 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndBudget-16    	   20000	    529615 ns/op	    512691 p50-ns	    640785 p95-ns	    954294 p99-ns	   63910 B/op	     598 allocs/op
+PASS
+ok  	github.com/carlasama/agent-firewall/internal/proxy	41.962s
