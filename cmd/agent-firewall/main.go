@@ -30,6 +30,8 @@ import (
 	"github.com/carlasama/agent-firewall/internal/pipeline"
 	"github.com/carlasama/agent-firewall/internal/policy"
 	"github.com/carlasama/agent-firewall/internal/proxy"
+	"github.com/carlasama/agent-firewall/internal/redisx"
+	"github.com/carlasama/agent-firewall/internal/taint"
 	"github.com/carlasama/agent-firewall/internal/telemetry"
 )
 
@@ -137,6 +139,32 @@ func runServe(ctx context.Context, args []string) error {
 		log.Info("budget enabled", "max_calls", b.MaxCalls, "max_cost_usd", b.MaxCostUSD, "window", b.Window.String())
 	} else {
 		log.Warn("budget disabled: budget.redis_url is empty")
+	}
+
+	if untrusted := cfg.Tools.UntrustedSources; len(untrusted) > 0 {
+		t := cfg.Taint
+		var store taint.Store
+		if t.RedisURL != "" {
+			openCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			client, err := redisx.Open(openCtx, t.RedisURL)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("taint: %w", err)
+			}
+			rs := taint.NewRedis(client, t.MaxPerSession, t.TTL, 500*time.Millisecond)
+			defer rs.Close()
+			checks["taint redis"] = rs.Ping
+			store = rs
+		} else {
+			store = taint.NewMemory(t.MaxPerSession, t.TTL)
+			log.Warn("taint fingerprints are kept in memory: they are lost on restart (set taint.redis_url to keep them)")
+		}
+		popts.Taint = taint.New(store, taint.Config{
+			Untrusted: untrusted, NGram: t.NGramSize, MinMatches: t.MinNGramMatches, TextPercent: t.TextOverlapPercent,
+		})
+		log.Info("taint tracking enabled", "untrusted_sources", untrusted, "store", map[bool]string{true: "redis", false: "memory"}[t.RedisURL != ""])
+	} else {
+		log.Warn("taint tracking disabled: tools.untrusted_sources is empty")
 	}
 
 	if a := cfg.Approval; a.Enabled() {
