@@ -72,7 +72,7 @@ func TestExamplePolicies(t *testing.T) {
 		{"missing path", "delete_file", `{}`, deny},
 
 		// 04: fetch only public https.
-		{"public https", "fetch_url", url("https://docs.example.com/guia"), allow},
+		{"public https", "fetch_url", url("https://docs.example.com/guide"), allow},
 		{"plain http", "fetch_url", url("http://docs.example.com/guia"), deny},
 		{"cloud metadata", "fetch_url", url("https://169.254.169.254/latest/meta-data/"), deny},
 		{"private network", "fetch_url", url("https://10.0.0.5/admin"), deny},

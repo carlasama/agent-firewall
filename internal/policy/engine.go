@@ -9,7 +9,7 @@
 //
 // Cedar's own rules apply: no matching permit means deny, and any matching
 // forbid beats every permit. On top of that, this package adds two rules
-// (docs/adr/0006-modelo-de-politicas.md):
+// (docs/adr/0006-policy-model.md):
 //
 //   - An error while evaluating any policy denies the call. Cedar skips a
 //     policy that errors, so a forbid that fails on an unexpected argument

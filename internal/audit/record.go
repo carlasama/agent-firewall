@@ -1,7 +1,7 @@
 // Package audit keeps the decision trail in Postgres.
 //
 // Writing is asynchronous and batched so the audit never sits on the decision
-// path (docs/adr/0007-auditoria-assincrona.md). The cost is that a record can
+// path (docs/adr/0007-async-audit.md). The cost is that a record can
 // be lost if the buffer overflows or the database rejects it; every loss is
 // counted and logged.
 package audit

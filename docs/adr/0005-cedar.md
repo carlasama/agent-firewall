@@ -1,32 +1,32 @@
-# ADR 0005: Cedar como linguagem de políticas
+# ADR 0005: Cedar as the policy language
 
-- Status: aceito
-- Data: 2026-12-09
+- Status: accepted
+- Date: 2026-12-09
 
-## Contexto
+## Context
 
-As regras precisam ser declarativas (revisáveis por quem não lê Go), rápidas (estão no caminho de
-toda chamada) e fáceis de raciocinar quando várias se sobrepõem. As alternativas consideradas:
+Rules must be declarative (reviewable by people who do not read Go), fast (they sit on the path of
+every call) and easy to reason about when several overlap. Alternatives considered:
 
-- **OPA/Rego:** maduro e muito expressivo, mas Rego é uma linguagem de consulta geral. É fácil
-  escrever uma regra cujo resultado depende da ordem de avaliação ou de um `default` esquecido.
-- **Regras próprias em YAML:** simples no começo, e depois vira uma linguagem mal especificada.
-- **Cedar:** linguagem pequena, feita para autorização. Padrão negar, `forbid` sempre vence `permit`,
-  sem laços nem efeitos colaterais.
+- **OPA/Rego:** mature and very expressive, but Rego is a general query language. It is easy to
+  write a rule whose result depends on evaluation order or on a forgotten `default`.
+- **Home-grown YAML rules:** simple at first, then they turn into a poorly specified language.
+- **Cedar:** a small language built for authorization. Default deny, `forbid` always beats `permit`,
+  no loops, no side effects.
 
-## Decisão
+## Decision
 
-Cedar, com a implementação oficial em Go (`cedar-go`).
+Cedar, with the official Go implementation (`cedar-go`).
 
-## Consequências
+## Consequences
 
-- **A favor:** a semântica de combinação é fixa e simples de explicar. "Nada permite → nega" e
-  "um forbid vence tudo" valem para qualquer conjunto de políticas.
-- **A favor:** existe um build WASM oficial, então o playground do site (Fase 6) roda o mesmo motor,
-  não uma imitação.
-- **A favor:** uma decisão com as 5 políticas de exemplo leva ~5 µs em média (ver README).
-- **Contra:** Cedar não tem expressões regulares, só `like` com `*`. Validar e-mails e URLs exige
-  cuidado, como mostram os exemplos (um "@" só, sem `..`). Atributos derivados calculados pelo
-  firewall (ex.: domínio do destinatário já extraído) são uma melhoria possível.
-- **Contra:** `cedar-go` ainda não traz o validador de schema estável (está em `x/exp`). Erros de
-  tipo só aparecem em tempo de avaliação, e por isso o ADR 0006 trata erro como negação.
+- **For:** the combining semantics are fixed and easy to explain. "Nothing permits → deny" and
+  "one forbid beats everything" hold for any set of policies.
+- **For:** there is an official WASM build, so the site's playground (phase 6) runs the same engine,
+  not an imitation.
+- **For:** a decision with the five example policies has a p50 of 3.4 µs and a p95 of about 7 µs on Linux (see the README).
+- **Against:** Cedar has no regular expressions, only `like` with `*`. Validating emails and URLs
+  needs care, as the examples show (a single "@", no `..`). Derived attributes computed by the
+  firewall (e.g. the recipient's domain already extracted) are a possible improvement.
+- **Against:** `cedar-go` does not ship a stable schema validator yet (it lives in `x/exp`). Type
+  errors only show up at evaluation time, which is why ADR 0006 treats errors as deny.

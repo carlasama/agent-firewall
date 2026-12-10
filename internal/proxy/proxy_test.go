@@ -144,7 +144,7 @@ func TestTransparent(t *testing.T) {
 	}{
 		{"read_email", map[string]any{"id": "1"}},
 		{"read_email", map[string]any{"id": "nope"}}, // tool-level error passes through too
-		{"fetch_url", map[string]any{"url": "https://docs.example.com/guia"}},
+		{"fetch_url", map[string]any{"url": "https://docs.example.com/guide"}},
 		{"send_email", map[string]any{"to": "ana@example.com", "subject": "ok", "body": "15h"}},
 		{"delete_file", map[string]any{"path": "/tmp/x"}},
 	}
