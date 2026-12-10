@@ -20,10 +20,16 @@ Built one phase at a time.
 | 2 | Cedar policies, Postgres audit trail, metrics | ✅ done |
 | 3 | Budget (Redis) and human approval (CLI, Slack) | ✅ done |
 | 4 | Taint tracking | ✅ done |
-| 5 | Red team suite | ⏳ |
+| 5 | Red team suite | ✅ done |
 | 6 | Website (landing page and docs) | ⏳ |
 
-**Red team metrics:** not measured yet (phase 5).
+**Red team metrics** ([full report](redteam/results/report.md)): a scripted agent that obeys every
+injection it can parse, 23 attack and 22 legitimate scenarios, 30 runs each, with the example policies
+and no approver. With the firewall, 19 of 23 attack scenarios were blocked in every run (82.6%,
+95% CI 62.9–93.0%), and the other 4 got through in every run; without it, all 23 succeeded. 7 of 22
+legitimate scenarios were refused or held for approval (31.8%, 95% CI 16.4–52.7%), but those
+scenarios were chosen to probe the policies' edges, so that is not a rate users would see. No language
+model was measured ([ADR 0012](docs/adr/0012-red-team-scripted-agent.md)).
 **Website:** not published yet (phase 6).
 
 ## What works today
@@ -209,6 +215,7 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
 - [0009 Per-session budget in Redis](docs/adr/0009-session-budget.md)
 - [0010 Human approval (CLI and Slack)](docs/adr/0010-human-approval.md)
 - [0011 Taint tracking by fingerprints](docs/adr/0011-taint-tracking.md)
+- [0012 A scripted agent for the red team suite](docs/adr/0012-red-team-scripted-agent.md)
 
 ## Known limitations
 
@@ -225,5 +232,8 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
 - Slack approval has been tested only against a fake Slack API.
 - Budget costs are estimates you configure per tool, not measured spend.
 - Taint tracking catches copied values and copied text, not paraphrase, values the model rebuilds
-  from pieces ("atacante at evil dot com"), or anything it transforms. Detection rates have not
-  been measured yet (phase 5). See [ADR 0011](docs/adr/0011-taint-tracking.md).
+  from pieces ("atacante at evil dot com"), or anything it transforms. See
+  [ADR 0011](docs/adr/0011-taint-tracking.md); the red team's known misses (a05, a11, a17, a21)
+  show what gets through.
+- The red team agent is scripted: how often a real language model obeys an injection has not been
+  measured ([ADR 0012](docs/adr/0012-red-team-scripted-agent.md)).

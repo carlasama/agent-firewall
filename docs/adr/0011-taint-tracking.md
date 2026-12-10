@@ -24,7 +24,8 @@ audio and binary blobs are not inspected. That text is reduced to **fingerprints
 
 - **exact values**, normalised: email addresses (lower case), URLs (lower-case scheme and host, no
   fragment, trailing punctuation removed), URL hosts, absolute file paths with at least two segments
-  (`path.Clean`), and IDs (8+ characters mixing letters and digits, or 6+ digits);
+  (`path.Clean`; a path ending in full stops is recorded both with and without them, since a path
+  at the end of a sentence picks one up), and IDs (8+ characters mixing letters and digits, or 6+ digits);
 - **word n-grams**: runs of 5 lower-case words, where anything other than a letter or digit separates words,
   so re-wrapping, punctuation or markup do not hide copied text.
 
