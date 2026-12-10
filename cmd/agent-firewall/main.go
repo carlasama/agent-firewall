@@ -2,7 +2,10 @@
 // an AI agent makes.
 //
 //	agent-firewall [serve] -config firewall.yaml
-//	agent-firewall audit   -config firewall.yaml [-session id] [-decision deny] [-since 1h] ...
+//	agent-firewall audit     -config firewall.yaml [-session id] [-decision deny] [-since 1h] ...
+//	agent-firewall approvals -config firewall.yaml [-watch]
+//	agent-firewall approve   -config firewall.yaml <call id>
+//	agent-firewall deny      -config firewall.yaml <call id>
 package main
 
 import (
@@ -11,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,7 +23,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/carlasama/agent-firewall/internal/approval"
 	"github.com/carlasama/agent-firewall/internal/audit"
+	"github.com/carlasama/agent-firewall/internal/budget"
 	"github.com/carlasama/agent-firewall/internal/config"
 	"github.com/carlasama/agent-firewall/internal/pipeline"
 	"github.com/carlasama/agent-firewall/internal/policy"
@@ -30,8 +36,11 @@ import (
 func main() {
 	args := os.Args[1:]
 	cmd := "serve"
-	if len(args) > 0 && (args[0] == "serve" || args[0] == "audit") {
-		cmd, args = args[0], args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "serve", "audit", "approvals", "approve", "deny":
+			cmd, args = args[0], args[1:]
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -40,6 +49,10 @@ func main() {
 	switch cmd {
 	case "audit":
 		err = runAudit(ctx, args, os.Stdout)
+	case "approvals":
+		err = runApprovals(ctx, args, os.Stdout)
+	case "approve", "deny":
+		err = runResolve(ctx, cmd == "approve", args, os.Stdout)
 	default:
 		err = runServe(ctx, args)
 	}
@@ -98,8 +111,47 @@ func runServe(ctx context.Context, args []string) error {
 		log.Info("audit enabled")
 	}
 
+	checks := map[string]func(context.Context) error{}
+	if store != nil {
+		checks["audit database"] = store.Ping
+	}
+	popts := pipeline.Options{Log: log, Sinks: sinks, ApprovalTimeout: cfg.Approval.Timeout}
+
+	if b := cfg.Budget; b.Enabled() {
+		costs := make(map[string]int64, len(b.ToolCostsUSD))
+		for tool, usd := range b.ToolCostsUSD {
+			costs[tool] = config.Micros(usd)
+		}
+		openCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		lim, err := budget.Open(openCtx, b.RedisURL, budget.Config{
+			MaxCalls: b.MaxCalls, MaxCostMicros: config.Micros(b.MaxCostUSD), Window: b.Window,
+			DefaultCostMicros: config.Micros(b.DefaultCostUSD), ToolCostMicros: costs,
+		})
+		cancel()
+		if err != nil {
+			return err
+		}
+		defer lim.Close()
+		popts.Budget = lim
+		checks["budget redis"] = lim.Ping
+		log.Info("budget enabled", "max_calls", b.MaxCalls, "max_cost_usd", b.MaxCostUSD, "window", b.Window.String())
+	} else {
+		log.Warn("budget disabled: budget.redis_url is empty")
+	}
+
+	if a := cfg.Approval; a.Enabled() {
+		stopControl, approver, err := startApproval(a, log)
+		if err != nil {
+			return err
+		}
+		defer stopControl()
+		popts.Approver = approver
+	} else {
+		log.Warn("approval disabled: calls that need approval will be denied")
+	}
+
 	if cfg.Metrics.Addr != "" {
-		srv := &http.Server{Addr: cfg.Metrics.Addr, Handler: metricsMux(metrics, store), ReadHeaderTimeout: 10 * time.Second}
+		srv := &http.Server{Addr: cfg.Metrics.Addr, Handler: metricsMux(metrics, checks), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Error("metrics server", "error", err)
@@ -128,8 +180,8 @@ func runServe(ctx context.Context, args []string) error {
 		prefixes[u.Name] = u.Prefix
 	}
 
-	pl := pipeline.New(engine, pipeline.Options{Log: log, Sinks: sinks})
-	px, err := proxy.New(ctx, pl, upstreams, proxy.Options{Prefixes: prefixes, Log: log})
+	pl := pipeline.New(engine, popts)
+	px, err := proxy.New(ctx, pl, upstreams, proxy.Options{Prefixes: prefixes, SessionHeader: cfg.Session.Header, Log: log})
 	if err != nil {
 		closeAll()
 		return err
@@ -149,23 +201,60 @@ func runServe(ctx context.Context, args []string) error {
 	}
 }
 
-// metricsMux serves /metrics and /healthz. Health fails when the audit store
-// is configured but unreachable.
-func metricsMux(m *telemetry.Metrics, store *audit.Store) *http.ServeMux {
+// metricsMux serves /metrics and /healthz. Health fails when any configured
+// dependency (audit database, budget Redis) is unreachable.
+func metricsMux(m *telemetry.Metrics, checks map[string]func(context.Context) error) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", m.Handler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if store != nil {
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-			defer cancel()
-			if err := store.Ping(ctx); err != nil {
-				http.Error(w, "audit database unreachable", http.StatusServiceUnavailable)
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		for name, ping := range checks {
+			if err := ping(ctx); err != nil {
+				http.Error(w, name+" unreachable", http.StatusServiceUnavailable)
 				return
 			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
+}
+
+// startApproval starts the control server (approval API and Slack callbacks)
+// and returns the broker that the pipeline uses as its Approver.
+func startApproval(a config.Approval, log *slog.Logger) (stop func(), approver pipeline.Approver, err error) {
+	var notifiers []approval.Notifier
+	var slack *approval.Slack
+	if a.Slack.Enabled() {
+		slack, err = approval.NewSlack(approval.SlackConfig{
+			BotToken: a.Slack.BotToken, Channel: a.Slack.Channel,
+			SigningSecret: a.Slack.SigningSecret, Approvers: a.Slack.Approvers, Log: log,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		notifiers = append(notifiers, slack)
+	}
+	broker := approval.NewBroker(log, true, notifiers...)
+
+	mux := http.NewServeMux()
+	approval.ControlHandler(mux, broker, a.Control.Token)
+	if slack != nil {
+		slack.Attach(broker)
+		mux.HandleFunc("POST /slack/interactions", slack.InteractionsHandler())
+	}
+	srv := &http.Server{Addr: a.Control.Addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	ln, err := net.Listen("tcp", a.Control.Addr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("approval control server: %w", err)
+	}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("approval control server", "error", err)
+		}
+	}()
+	log.Info("approval enabled", "control_addr", a.Control.Addr, "slack", slack != nil, "timeout", a.Timeout.String())
+	return func() { _ = srv.Close() }, broker, nil
 }
 
 func serveHTTP(ctx context.Context, l config.Listen, server *mcp.Server, log *slog.Logger) error {
