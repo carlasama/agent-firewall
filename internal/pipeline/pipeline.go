@@ -9,11 +9,15 @@
 //
 //  1. session check   no session identity → deny
 //  2. budget peek     current usage, visible to policies as context.budget
+//     taint check     which arguments carry content from untrusted tool
+//     output, visible to policies as context.taint
 //  3. decide          the Decider (Cedar) answers allow, deny or require_approval
 //  4. approval        require_approval → ask the Approver, wait up to the timeout
 //  5. budget consume  atomic check-and-increment; over the limit → deny
 //  6. execute         only now is the upstream called
-//  7. observe, record observers, log line, sinks (audit, metrics)
+//  7. taint record    output of untrusted tools is fingerprinted; if that
+//     fails, the output is withheld from the agent
+//  8. observe, record observers, log line, sinks (audit, metrics)
 package pipeline
 
 import (
@@ -50,8 +54,9 @@ type ToolCall struct {
 	Args      json.RawMessage // arguments exactly as the agent sent them
 	At        time.Time
 
-	// Budget is filled in by the pipeline before the Decider runs.
+	// Budget and Taint are filled in by the pipeline before the Decider runs.
 	Budget BudgetState
+	Taint  TaintState
 }
 
 // Verdict is a Decider's answer.
@@ -97,6 +102,35 @@ type Budget interface {
 	Peek(ctx context.Context, sessionID string) (BudgetState, error)
 	// Consume atomically checks the limits and, if the call fits, counts it.
 	Consume(ctx context.Context, sessionID, tool string) (BudgetState, error)
+}
+
+// TaintState says which arguments of a call carry content seen earlier in the
+// session's untrusted tool output.
+type TaintState struct {
+	Enabled bool `json:"-"`
+	// Exposed: the session has received untrusted output at some point.
+	Exposed bool `json:"exposed"`
+	// Fields maps each top-level argument that matched to the kinds of match:
+	// email, url, host, path, id (exact values) and text (n-gram overlap).
+	Fields map[string][]string `json:"fields,omitempty"`
+	// Sources are the tools ("upstream/tool") whose output matched.
+	Sources []string `json:"sources,omitempty"`
+	// TextOverlap is the highest share, in percent, of one argument's word
+	// n-grams found in untrusted output, whether or not it reached the
+	// threshold for a "text" match.
+	TextOverlap int `json:"text_overlap"`
+}
+
+// Tainted reports whether any argument matched.
+func (t TaintState) Tainted() bool { return len(t.Fields) > 0 }
+
+// Taint tracks untrusted content through a session.
+type Taint interface {
+	// Check compares the call's arguments with the session's untrusted output.
+	Check(ctx context.Context, call ToolCall) (TaintState, error)
+	// Record fingerprints the result if the tool is an untrusted source. An
+	// error means the result must not reach the agent.
+	Record(ctx context.Context, call ToolCall, res *mcp.CallToolResult) error
 }
 
 // ApprovalRequest is what a human is asked to decide on.
@@ -145,8 +179,11 @@ type Outcome struct {
 	Approval        *ApprovalOutcome // nil when no approval was asked
 	UpstreamLatency time.Duration    // zero when the call was not forwarded
 	Forwarded       bool
-	ToolError       bool   // the upstream returned isError: true
-	Err             string // decider, budget, approver, upstream or observer error, if any
+	// Withheld: the call ran but its output was not returned to the agent,
+	// because it could not be recorded for taint tracking.
+	Withheld  bool
+	ToolError bool   // the upstream returned isError: true
+	Err       string // decider, budget, approver, upstream or observer error, if any
 }
 
 // OutcomeSink receives every Outcome after the call finishes: the audit trail
@@ -164,6 +201,7 @@ type Options struct {
 	Observers       []ResultObserver
 	Sinks           []OutcomeSink
 	Budget          Budget
+	Taint           Taint
 	Approver        Approver
 	ApprovalTimeout time.Duration // default 2 minutes
 }
@@ -229,6 +267,16 @@ func (p *Pipeline) Handle(ctx context.Context, call ToolCall, exec Executor) (*m
 	}
 	out.ToolError = res.IsError
 
+	if p.opts.Taint != nil {
+		if terr := p.recordTaint(ctx, out.Call, res); terr != nil {
+			// The call ran, but the agent does not get content the firewall
+			// cannot track.
+			out.Withheld = true
+			out.Err = fmt.Sprintf("taint record: %v", terr)
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: withheldText}}}, nil
+		}
+	}
+
 	for _, o := range p.opts.Observers {
 		if oerr := o.Observe(ctx, out.Call, res); oerr != nil {
 			// The call already ran; withholding its result would not undo it.
@@ -252,6 +300,14 @@ func (p *Pipeline) gate(ctx context.Context, out *Outcome) (Verdict, error) {
 			return Verdict{Decision: Deny, Reason: "budget unavailable (fail closed)"}, fmt.Errorf("budget peek: %w", err)
 		}
 		call.Budget = st
+	}
+
+	if p.opts.Taint != nil {
+		st, err := p.checkTaint(ctx, *call)
+		if err != nil {
+			return Verdict{Decision: Deny, Reason: "taint tracking unavailable (fail closed)"}, fmt.Errorf("taint check: %w", err)
+		}
+		call.Taint = st
 	}
 
 	v, err := p.decide(ctx, *call)
@@ -280,6 +336,28 @@ func (p *Pipeline) gate(ctx context.Context, out *Outcome) (Verdict, error) {
 		call.Budget = st
 	}
 	return v, nil
+}
+
+const withheldText = "Blocked by Agent Firewall: the tool ran, but its output was withheld " +
+	"because it could not be recorded for taint tracking (fail closed)"
+
+// checkTaint and recordTaint turn a panic into an error, which fails closed.
+func (p *Pipeline) checkTaint(ctx context.Context, call ToolCall) (st TaintState, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			st, err = TaintState{}, fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return p.opts.Taint.Check(ctx, call)
+}
+
+func (p *Pipeline) recordTaint(ctx context.Context, call ToolCall, res *mcp.CallToolResult) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return p.opts.Taint.Record(ctx, call, res)
 }
 
 func budgetReason(st BudgetState) string {
@@ -401,6 +479,13 @@ func (p *Pipeline) logOutcome(ctx context.Context, o Outcome) {
 	}
 	if o.Call.Budget.Enabled {
 		attrs = append(attrs, slog.Int64("budget_calls", o.Call.Budget.Calls), slog.Int64("budget_cost_micros", o.Call.Budget.CostMicros))
+	}
+	if t := o.Call.Taint; t.Tainted() {
+		attrs = append(attrs, slog.Group("taint",
+			slog.Any("fields", t.Fields), slog.Any("sources", t.Sources), slog.Int("text_overlap", t.TextOverlap)))
+	}
+	if o.Withheld {
+		attrs = append(attrs, slog.Bool("withheld", true))
 	}
 	if o.Forwarded {
 		attrs = append(attrs, slog.Duration("upstream_latency", o.UpstreamLatency), slog.Bool("tool_error", o.ToolError))
