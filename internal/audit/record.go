@@ -37,6 +37,12 @@ type Record struct {
 	DecisionLatency time.Duration   `json:"decision_latency"`
 	UpstreamLatency time.Duration   `json:"upstream_latency"`
 	At              time.Time       `json:"at"`
+
+	ApprovalResult   string        `json:"approval_result,omitempty"` // approved | denied | timed_out | failed
+	ApprovalBy       string        `json:"approval_by,omitempty"`
+	ApprovalWait     time.Duration `json:"approval_wait,omitempty"`
+	BudgetCalls      int64         `json:"budget_calls,omitempty"`
+	BudgetCostMicros int64         `json:"budget_cost_micros,omitempty"`
 }
 
 // FromOutcome builds a storable record. Everything an attacker can influence
@@ -51,7 +57,7 @@ func FromOutcome(o pipeline.Outcome) Record {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	return Record{
+	r := Record{
 		CallID:          cleanText(o.Call.ID),
 		SessionID:       cleanText(o.Call.SessionID),
 		Upstream:        cleanText(o.Call.Upstream),
@@ -67,6 +73,24 @@ func FromOutcome(o pipeline.Outcome) Record {
 		UpstreamLatency: o.UpstreamLatency,
 		At:              at,
 	}
+	if o.Call.Budget.Enabled {
+		r.BudgetCalls, r.BudgetCostMicros = o.Call.Budget.Calls, o.Call.Budget.CostMicros
+	}
+	if a := o.Approval; a != nil {
+		r.ApprovalBy = cleanText(a.Result.By)
+		r.ApprovalWait = a.Wait
+		switch {
+		case a.Result.TimedOut:
+			r.ApprovalResult = "timed_out"
+		case a.Result.Approved:
+			r.ApprovalResult = "approved"
+		case a.Result.By != "":
+			r.ApprovalResult = "denied"
+		default:
+			r.ApprovalResult = "failed"
+		}
+	}
+	return r
 }
 
 // cleanText removes NUL bytes (rejected by Postgres text) and invalid UTF-8.

@@ -188,3 +188,27 @@ func TestFilterBuild(t *testing.T) {
 		t.Errorf("value interpolated into SQL: %s", q)
 	}
 }
+
+func TestFromOutcomeApprovalAndBudget(t *testing.T) {
+	cases := []struct {
+		res  pipeline.ApprovalResult
+		want string
+	}{
+		{pipeline.ApprovalResult{Approved: true, By: "slack:U1"}, "approved"},
+		{pipeline.ApprovalResult{By: "cli:ana"}, "denied"},
+		{pipeline.ApprovalResult{TimedOut: true}, "timed_out"},
+		{pipeline.ApprovalResult{}, "failed"},
+	}
+	for _, c := range cases {
+		o := outcome("c", `{}`)
+		o.Approval = &pipeline.ApprovalOutcome{Result: c.res, Wait: 3 * time.Second}
+		o.Call.Budget = pipeline.BudgetState{Enabled: true, Calls: 4, CostMicros: 7000}
+		r := FromOutcome(o)
+		if r.ApprovalResult != c.want || r.ApprovalWait != 3*time.Second || r.BudgetCalls != 4 || r.BudgetCostMicros != 7000 {
+			t.Errorf("%+v → %+v", c.res, r)
+		}
+	}
+	if r := FromOutcome(outcome("c", `{}`)); r.ApprovalResult != "" || r.BudgetCalls != 0 {
+		t.Errorf("no approval or budget: %+v", r)
+	}
+}

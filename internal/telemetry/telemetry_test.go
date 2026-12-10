@@ -37,18 +37,25 @@ func TestMetricsRecord(t *testing.T) {
 		Verdict: pipeline.Verdict{Decision: pipeline.Deny, PolicyIDs: []string{"fetch-no-internal-network"}},
 		Err:     "boom",
 	})
+	m.Record(ctx, pipeline.Outcome{
+		Call:     pipeline.ToolCall{Tool: "delete_file", Upstream: "fake"},
+		Verdict:  pipeline.Verdict{Decision: pipeline.Deny},
+		Approval: &pipeline.ApprovalOutcome{Result: pipeline.ApprovalResult{TimedOut: true}, Wait: 2 * time.Minute},
+	})
 	m.GaugeFunc("agent_firewall_audit_dropped", "test", func() float64 { return 7 })
 
 	body := scrape(t, m)
 	for _, want := range []string{
 		`agent_firewall_decisions_total{decision="allow",tool="read_email"} 1`,
 		`agent_firewall_decisions_total{decision="deny",tool="send_email"} 1`,
-		`agent_firewall_blocks_by_policy_total{policy="default-deny"} 1`,
+		`agent_firewall_blocks_by_policy_total{policy="default-deny"} 2`,
 		`agent_firewall_blocks_by_policy_total{policy="fetch-no-internal-network"} 1`,
-		`agent_firewall_decision_duration_seconds_count 3`,
+		`agent_firewall_decision_duration_seconds_count 4`,
 		`agent_firewall_upstream_duration_seconds_count{upstream="fake"} 1`,
 		`agent_firewall_errors_total{stage="decision"} 1`,
 		`agent_firewall_audit_dropped 7`,
+		`agent_firewall_approvals_total{result="timed_out"} 1`,
+		`agent_firewall_approval_wait_seconds_count 1`,
 		`go_goroutines`,
 	} {
 		if !strings.Contains(body, want) {

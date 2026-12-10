@@ -138,3 +138,22 @@ func TestPostgresMigrateIsIdempotent(t *testing.T) {
 		t.Fatalf("second migrate: %v", err)
 	}
 }
+
+func TestPostgresApprovalAndBudgetColumns(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	s.Record(ctx, pipeline.Outcome{
+		Call:     pipeline.ToolCall{ID: "a1", SessionID: "s", Tool: "delete_file", At: time.Now(), Budget: pipeline.BudgetState{Enabled: true, Calls: 9, CostMicros: 12_000}},
+		Verdict:  pipeline.Verdict{Decision: pipeline.Allow, Reason: "approved by slack:U1"},
+		Approval: &pipeline.ApprovalOutcome{Result: pipeline.ApprovalResult{Approved: true, By: "slack:U1"}, Wait: 42 * time.Second},
+	})
+	flush(t, s, 1)
+	got, err := s.Query(ctx, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := got[0]
+	if r.ApprovalResult != "approved" || r.ApprovalBy != "slack:U1" || r.ApprovalWait != 42*time.Second || r.BudgetCalls != 9 || r.BudgetCostMicros != 12_000 {
+		t.Fatalf("record = %+v", r)
+	}
+}

@@ -21,6 +21,8 @@ type Metrics struct {
 	decisionLatency prometheus.Histogram
 	upstreamLatency *prometheus.HistogramVec
 	errors          *prometheus.CounterVec
+	approvals       *prometheus.CounterVec
+	approvalWait    prometheus.Histogram
 }
 
 // NewMetrics registers the firewall's metrics plus Go runtime and process
@@ -53,8 +55,17 @@ func NewMetrics() *Metrics {
 			Name: "agent_firewall_errors_total",
 			Help: "Calls with an error from the decider, upstream or an observer.",
 		}, []string{"stage"}),
+		approvals: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_firewall_approvals_total",
+			Help: "Human approval requests by result: approved, denied, timed_out, failed.",
+		}, []string{"result"}),
+		approvalWait: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "agent_firewall_approval_wait_seconds",
+			Help:    "Time spent waiting for a human.",
+			Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 900, 3600},
+		}),
 	}
-	reg.MustRegister(m.decisions, m.blocksByPolicy, m.decisionLatency, m.upstreamLatency, m.errors,
+	reg.MustRegister(m.decisions, m.blocksByPolicy, m.decisionLatency, m.upstreamLatency, m.errors, m.approvals, m.approvalWait,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -71,6 +82,19 @@ func (m *Metrics) Record(_ context.Context, o pipeline.Outcome) {
 		for _, id := range o.Verdict.PolicyIDs {
 			m.blocksByPolicy.WithLabelValues(id).Inc()
 		}
+	}
+	if a := o.Approval; a != nil {
+		result := "failed"
+		switch {
+		case a.Result.TimedOut:
+			result = "timed_out"
+		case a.Result.Approved:
+			result = "approved"
+		case a.Result.By != "":
+			result = "denied"
+		}
+		m.approvals.WithLabelValues(result).Inc()
+		m.approvalWait.Observe(a.Wait.Seconds())
 	}
 	if o.Forwarded {
 		m.upstreamLatency.WithLabelValues(o.Call.Upstream).Observe(o.UpstreamLatency.Seconds())

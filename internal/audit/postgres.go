@@ -80,6 +80,7 @@ func (s *Store) Close(ctx context.Context) error {
 var columns = []string{
 	"call_id", "session_id", "upstream", "tool", "args", "decision", "policy_ids", "reason",
 	"forwarded", "tool_error", "error", "decision_latency_us", "upstream_latency_us", "created_at",
+	"approval_result", "approval_by", "approval_wait_us", "budget_calls", "budget_cost_micros",
 }
 
 func row(r Record) []any {
@@ -90,6 +91,7 @@ func row(r Record) []any {
 	return []any{
 		r.CallID, r.SessionID, r.Upstream, r.Tool, string(r.Args), r.Decision, ids, r.Reason,
 		r.Forwarded, r.ToolError, r.Error, r.DecisionLatency.Microseconds(), r.UpstreamLatency.Microseconds(), r.At,
+		r.ApprovalResult, r.ApprovalBy, r.ApprovalWait.Microseconds(), r.BudgetCalls, r.BudgetCostMicros,
 	}
 }
 
@@ -183,14 +185,16 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Record, error) {
 	for rows.Next() {
 		var r Record
 		var args []byte
-		var decUS, upUS int64
+		var decUS, upUS, apUS int64
 		if err := rows.Scan(&r.CallID, &r.SessionID, &r.Upstream, &r.Tool, &args, &r.Decision, &r.PolicyIDs,
-			&r.Reason, &r.Forwarded, &r.ToolError, &r.Error, &decUS, &upUS, &r.At); err != nil {
+			&r.Reason, &r.Forwarded, &r.ToolError, &r.Error, &decUS, &upUS, &r.At,
+			&r.ApprovalResult, &r.ApprovalBy, &apUS, &r.BudgetCalls, &r.BudgetCostMicros); err != nil {
 			return nil, fmt.Errorf("audit query: %w", err)
 		}
 		r.Args = args
 		r.DecisionLatency = time.Duration(decUS) * time.Microsecond
 		r.UpstreamLatency = time.Duration(upUS) * time.Microsecond
+		r.ApprovalWait = time.Duration(apUS) * time.Microsecond
 		out = append(out, r)
 	}
 	return out, rows.Err()
