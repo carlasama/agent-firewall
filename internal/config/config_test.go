@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func noEnv(string) (string, bool) { return "", false }
@@ -166,7 +167,11 @@ func TestLoadResolvesPolicyPathAgainstConfigDir(t *testing.T) {
 
 // The example files users copy must stay valid as the schema evolves.
 func TestShippedConfigsParse(t *testing.T) {
-	env := envOf(map[string]string{"AGENT_FIREWALL_DATABASE_URL": "postgres://x"})
+	env := envOf(map[string]string{
+		"AGENT_FIREWALL_DATABASE_URL":  "postgres://x",
+		"AGENT_FIREWALL_REDIS_URL":     "redis://x",
+		"AGENT_FIREWALL_CONTROL_TOKEN": strings.Repeat("t", 32),
+	})
 	for _, path := range []string{"../../firewall.example.yaml", "../../deploy/firewall.compose.yaml"} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -175,5 +180,56 @@ func TestShippedConfigsParse(t *testing.T) {
 		if _, err := Parse(raw, env); err != nil {
 			t.Errorf("%s: %v", path, err)
 		}
+	}
+}
+
+func TestParsePhase3Sections(t *testing.T) {
+	c, err := Parse([]byte(`
+upstreams: [{name: a, url: x}]
+policies: {path: p}
+budget:
+  redis_url: redis://localhost:6379/0
+  max_calls: 100
+  max_cost_usd: 1.5
+  window: 1h
+  default_cost_usd: 0.001
+  tool_costs_usd: {send_email: 0.01}
+approval:
+  timeout: 30s
+  control: {addr: "127.0.0.1:9091", token: "0123456789abcdef0123456789abcdef"}
+  slack: {bot_token: xoxb-1, channel: C1, signing_secret: s, approvers: [U1]}
+`), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Budget.Enabled() || c.Budget.Window != time.Hour || Micros(c.Budget.MaxCostUSD) != 1_500_000 || Micros(c.Budget.ToolCostsUSD["send_email"]) != 10_000 {
+		t.Errorf("budget = %+v", c.Budget)
+	}
+	if !c.Approval.Enabled() || c.Approval.Timeout != 30*time.Second || !c.Approval.Slack.Enabled() {
+		t.Errorf("approval = %+v", c.Approval)
+	}
+	if c.Session.Header != "X-Agent-Session" {
+		t.Errorf("session header default = %q", c.Session.Header)
+	}
+}
+
+func TestParsePhase3Errors(t *testing.T) {
+	base := "upstreams: [{name: a, url: x}]\npolicies: {path: p}\n"
+	tests := []struct{ name, yaml, want string }{
+		{"budget without limits", "budget: {redis_url: redis://x}", "neither max_calls"},
+		{"negative cost", "budget: {redis_url: redis://x, max_calls: 1, tool_costs_usd: {a: -1}}", "cannot be negative"},
+		{"short token", "approval: {control: {addr: ':9091', token: short}}", "at least 32"},
+		{"token without addr", "approval: {control: {token: '0123456789abcdef0123456789abcdef'}}", "control.addr is not"},
+		{"partial slack", "approval: {control: {addr: ':1', token: '0123456789abcdef0123456789abcdef'}, slack: {bot_token: x}}", "together"},
+		{"slack without control", "approval: {slack: {bot_token: x, channel: c, signing_secret: s, approvers: [u]}}", "needs approval.control.addr"},
+		{"timeout too long", "approval: {timeout: 2h}", "between 0 and 1h"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(base+tt.yaml), noEnv)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }

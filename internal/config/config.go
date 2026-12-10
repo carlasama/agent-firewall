@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -27,6 +29,9 @@ type Config struct {
 	Policies  Policies   `yaml:"policies"`
 	Audit     Audit      `yaml:"audit"`
 	Metrics   Metrics    `yaml:"metrics"`
+	Session   Session    `yaml:"session"`
+	Budget    Budget     `yaml:"budget"`
+	Approval  Approval   `yaml:"approval"`
 }
 
 // Tools classifies tools by name (the name on the upstream, without prefix).
@@ -70,6 +75,59 @@ type Audit struct {
 type Metrics struct {
 	// Addr serves /metrics when set, e.g. "127.0.0.1:9090". Empty disables it.
 	Addr string `yaml:"addr"`
+}
+
+// Session configures how the agent session is identified.
+type Session struct {
+	// Header carries the session id over HTTP. Defaults to X-Agent-Session.
+	Header string `yaml:"header"`
+}
+
+// Budget limits each session. Empty RedisURL disables budgets.
+type Budget struct {
+	RedisURL       string             `yaml:"redis_url"`
+	MaxCalls       int64              `yaml:"max_calls"`    // per session per window; 0 = unlimited
+	MaxCostUSD     float64            `yaml:"max_cost_usd"` // estimated; 0 = unlimited
+	Window         time.Duration      `yaml:"window"`       // default 24h
+	DefaultCostUSD float64            `yaml:"default_cost_usd"`
+	ToolCostsUSD   map[string]float64 `yaml:"tool_costs_usd"`
+}
+
+// Enabled reports whether budgets are on.
+func (b Budget) Enabled() bool { return b.RedisURL != "" }
+
+// Micros converts US dollars to millionths of a dollar.
+func Micros(usd float64) int64 { return int64(math.Round(usd * 1e6)) }
+
+// Approval configures human approval. Without a control address and without
+// Slack, calls that need approval are denied.
+type Approval struct {
+	Timeout time.Duration `yaml:"timeout"` // default 2m; a timeout is a deny
+	Control Control       `yaml:"control"`
+	Slack   Slack         `yaml:"slack"`
+}
+
+// Enabled reports whether any approval channel is configured.
+func (a Approval) Enabled() bool { return a.Control.Addr != "" }
+
+// Control is the HTTP server for the approval API (used by the CLI) and for
+// Slack's button callbacks.
+type Control struct {
+	Addr  string `yaml:"addr"`  // e.g. 127.0.0.1:9091
+	Token string `yaml:"token"` // bearer token for the approval API; at least 32 characters
+}
+
+// Slack sends approval requests with buttons. Set every field or none.
+type Slack struct {
+	BotToken      string   `yaml:"bot_token"`
+	Channel       string   `yaml:"channel"`
+	SigningSecret string   `yaml:"signing_secret"`
+	Approvers     []string `yaml:"approvers"` // Slack user ids allowed to approve
+}
+
+// Enabled reports whether any Slack field is set.
+func (s Slack) Enabled() bool {
+	return s.BotToken != "" || s.Channel != "" || s.SigningSecret != "" || len(s.Approvers) > 0
 }
 
 // Listen describes how the agent connects to the firewall.
@@ -203,6 +261,15 @@ func (c *Config) applyDefaults() {
 	if c.Audit.Buffer == 0 {
 		c.Audit.Buffer = 4096
 	}
+	if c.Session.Header == "" {
+		c.Session.Header = "X-Agent-Session"
+	}
+	if c.Budget.Window == 0 {
+		c.Budget.Window = 24 * time.Hour
+	}
+	if c.Approval.Timeout == 0 {
+		c.Approval.Timeout = 2 * time.Minute
+	}
 }
 
 // Validate reports every problem it finds, not just the first.
@@ -256,5 +323,45 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("tools: name %q uses the reserved prefix class:", n))
 		}
 	}
+	errs = append(errs, c.validatePhase3()...)
 	return errors.Join(errs...)
+}
+
+func (c *Config) validatePhase3() []error {
+	var errs []error
+	b := c.Budget
+	if b.MaxCalls < 0 || b.MaxCostUSD < 0 || b.DefaultCostUSD < 0 {
+		errs = append(errs, errors.New("budget: limits and costs cannot be negative"))
+	}
+	for tool, usd := range b.ToolCostsUSD {
+		if usd < 0 {
+			errs = append(errs, fmt.Errorf("budget.tool_costs_usd.%s cannot be negative", tool))
+		}
+	}
+	if b.Enabled() && b.MaxCalls == 0 && b.MaxCostUSD == 0 {
+		errs = append(errs, errors.New("budget: redis_url is set but neither max_calls nor max_cost_usd is"))
+	}
+	if b.Window < 0 {
+		errs = append(errs, errors.New("budget.window cannot be negative"))
+	}
+
+	a := c.Approval
+	if a.Timeout < 0 || a.Timeout > time.Hour {
+		errs = append(errs, errors.New("approval.timeout must be between 0 and 1h"))
+	}
+	if a.Control.Addr != "" && len(a.Control.Token) < 32 {
+		errs = append(errs, errors.New("approval.control.token must have at least 32 characters when control.addr is set"))
+	}
+	if a.Control.Addr == "" && a.Control.Token != "" {
+		errs = append(errs, errors.New("approval.control.token is set but control.addr is not"))
+	}
+	if s := a.Slack; s.Enabled() {
+		if s.BotToken == "" || s.Channel == "" || s.SigningSecret == "" || len(s.Approvers) == 0 {
+			errs = append(errs, errors.New("approval.slack: set bot_token, channel, signing_secret and approvers together"))
+		}
+		if a.Control.Addr == "" {
+			errs = append(errs, errors.New("approval.slack needs approval.control.addr to receive button clicks"))
+		}
+	}
+	return errs
 }
