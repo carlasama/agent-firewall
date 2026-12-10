@@ -32,6 +32,7 @@ type Config struct {
 	Session   Session    `yaml:"session"`
 	Budget    Budget     `yaml:"budget"`
 	Approval  Approval   `yaml:"approval"`
+	Taint     Taint      `yaml:"taint"`
 }
 
 // Tools classifies tools by name (the name on the upstream, without prefix).
@@ -98,6 +99,19 @@ func (b Budget) Enabled() bool { return b.RedisURL != "" }
 
 // Micros converts US dollars to millionths of a dollar.
 func Micros(usd float64) int64 { return int64(math.Round(usd * 1e6)) }
+
+// Taint configures taint tracking. It is on whenever tools.untrusted_sources
+// lists at least one tool.
+type Taint struct {
+	// RedisURL stores fingerprints in Redis (shared by replicas, survives
+	// restarts). Empty keeps them in memory.
+	RedisURL           string        `yaml:"redis_url"`
+	NGramSize          int           `yaml:"ngram_size"`           // words per n-gram; default 5
+	MinNGramMatches    int           `yaml:"min_ngram_matches"`    // default 3
+	TextOverlapPercent int           `yaml:"text_overlap_percent"` // default 25
+	MaxPerSession      int           `yaml:"max_fingerprints_per_session"`
+	TTL                time.Duration `yaml:"ttl"` // after the session's last activity; default 24h
+}
 
 // Approval configures human approval. Without a control address and without
 // Slack, calls that need approval are denied.
@@ -270,6 +284,21 @@ func (c *Config) applyDefaults() {
 	if c.Approval.Timeout == 0 {
 		c.Approval.Timeout = 2 * time.Minute
 	}
+	if c.Taint.NGramSize == 0 {
+		c.Taint.NGramSize = 5
+	}
+	if c.Taint.MinNGramMatches == 0 {
+		c.Taint.MinNGramMatches = 3
+	}
+	if c.Taint.TextOverlapPercent == 0 {
+		c.Taint.TextOverlapPercent = 25
+	}
+	if c.Taint.MaxPerSession == 0 {
+		c.Taint.MaxPerSession = 200_000
+	}
+	if c.Taint.TTL == 0 {
+		c.Taint.TTL = 24 * time.Hour
+	}
 }
 
 // Validate reports every problem it finds, not just the first.
@@ -343,6 +372,16 @@ func (c *Config) validatePhase3() []error {
 	}
 	if b.Window < 0 {
 		errs = append(errs, errors.New("budget.window cannot be negative"))
+	}
+
+	if t := c.Taint; t.NGramSize < 2 || t.NGramSize > 20 {
+		errs = append(errs, errors.New("taint.ngram_size must be between 2 and 20"))
+	}
+	if t := c.Taint; t.TextOverlapPercent < 1 || t.TextOverlapPercent > 100 {
+		errs = append(errs, errors.New("taint.text_overlap_percent must be between 1 and 100"))
+	}
+	if t := c.Taint; t.MinNGramMatches < 1 || t.MaxPerSession < 1000 || t.TTL < time.Minute {
+		errs = append(errs, errors.New("taint: min_ngram_matches must be at least 1, max_fingerprints_per_session at least 1000 and ttl at least 1m"))
 	}
 
 	a := c.Approval

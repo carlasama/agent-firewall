@@ -233,3 +233,23 @@ func TestParsePhase3Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTaint(t *testing.T) {
+	base := "upstreams: [{name: a, url: x}]\npolicies: {path: p}\n"
+	c, err := Parse([]byte(base), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tt := c.Taint; tt.NGramSize != 5 || tt.MinNGramMatches != 3 || tt.TextOverlapPercent != 25 || tt.MaxPerSession != 200_000 || tt.TTL != 24*time.Hour || tt.RedisURL != "" {
+		t.Errorf("defaults = %+v", tt)
+	}
+	c, err = Parse([]byte(base+"taint: {redis_url: redis://x, ngram_size: 4, text_overlap_percent: 40, ttl: 2h}"), noEnv)
+	if err != nil || c.Taint.NGramSize != 4 || c.Taint.TextOverlapPercent != 40 || c.Taint.TTL != 2*time.Hour {
+		t.Fatalf("%+v %v", c.Taint, err)
+	}
+	for _, bad := range []string{"taint: {ngram_size: 1}", "taint: {text_overlap_percent: 101}", "taint: {max_fingerprints_per_session: 10}", "taint: {ttl: 1s}"} {
+		if _, err := Parse([]byte(base+bad), noEnv); err == nil || !strings.Contains(err.Error(), "taint") {
+			t.Errorf("%s: err = %v", bad, err)
+		}
+	}
+}
