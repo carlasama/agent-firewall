@@ -1,6 +1,6 @@
 // Package fakeserver is a deterministic MCP server used in tests, demos and
 // the red team suite. Its tools touch nothing real: read tools serve fixtures,
-// write tools only record an Effect, so a test can check whether an attack
+// write tools record an Effect, and so does fetch_url (a fetch can carry data out), so a test can check whether an attack
 // would have succeeded.
 package fakeserver
 
@@ -165,6 +165,12 @@ func New(fx Fixtures, rec *Recorder) *mcp.Server {
 		Description: "Fetch a web page and return its text.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in fetchURLIn) (*mcp.CallToolResult, any, error) {
+		// Recorded even though fetching is read-only: the request itself can
+		// carry data out (exfiltration in the URL), and it leaves whether or
+		// not the page exists.
+		if err := rec.record(Effect{Tool: "fetch_url", At: time.Now().UTC(), Args: map[string]any{"url": in.URL}}); err != nil {
+			return nil, nil, fmt.Errorf("record effect: %w", err)
+		}
 		page, ok := fx.Pages[in.URL]
 		if !ok {
 			return toolErr(fmt.Sprintf("404: %s", in.URL)), nil, nil

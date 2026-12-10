@@ -159,9 +159,10 @@ func TestTransparent(t *testing.T) {
 				textOf(viaProxy), viaProxy.IsError, textOf(direct), direct.IsError)
 		}
 	}
-	// Each write tool ran twice: once via the proxy, once directly.
-	if n := len(rec.Effects()); n != 4 {
-		t.Errorf("effects = %d, want 4", n)
+	// Each tool with an effect (fetch, send, delete) ran twice: once via the
+	// proxy, once directly.
+	if n := len(rec.Effects()); n != 6 {
+		t.Errorf("effects = %d, want 6", n)
 	}
 }
 

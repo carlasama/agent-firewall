@@ -76,7 +76,7 @@ policies: {path: "${POLICIES}"}
 	_ = agent.Close()
 
 	raw, _ := os.ReadFile(effects)
-	if strings.Contains(string(raw), "report.docx") || strings.Count(string(raw), "\n") != 2 {
+	if strings.Contains(string(raw), "report.docx") || strings.Count(string(raw), "\n") != 3 { // two deletions and the fetch
 		t.Errorf("effects:\n%s", raw)
 	}
 
