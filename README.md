@@ -6,7 +6,7 @@
 
 ```
 MCP client (agent) ──▶ [ Agent Firewall ] ──▶ MCP servers (tools)
-                        decide (Cedar) · budget (Redis) · ask a human (CLI, Slack)
+                        decide (Cedar) · taint tracking · budget (Redis) · ask a human (CLI, Slack)
                         audit (Postgres) · measure (Prometheus)
 ```
 
@@ -19,7 +19,7 @@ Built one phase at a time.
 | 1 | Transparent proxy (stdio and streamable HTTP) | ✅ done |
 | 2 | Cedar policies, Postgres audit trail, metrics | ✅ done |
 | 3 | Budget (Redis) and human approval (CLI, Slack) | ✅ done |
-| 4 | Taint tracking | ⏳ |
+| 4 | Taint tracking | ✅ done |
 | 5 | Red team suite | ⏳ |
 | 6 | Website (landing page and docs) | ⏳ |
 
@@ -31,13 +31,20 @@ Built one phase at a time.
 - **MCP proxy.** The firewall presents itself to the agent as a single MCP server and re-exposes
   the tools of one or more upstreams (stdio or streamable HTTP).
 - **Cedar policies.** Each call becomes a Cedar request (session, tool, upstream, arguments) and is
-  allowed, denied or flagged for human approval ([ADR 0006](docs/adr/0006-policy-model.md)). Five
+  allowed, denied or flagged for human approval ([ADR 0006](docs/adr/0006-policy-model.md)). Seven
   example policies, each explaining the attack it stops, live in [`policies/examples/`](policies/examples/).
 - **Fail closed** ([ADR 0002](docs/adr/0002-fail-closed.md)): an error, panic or invalid decision in
   the engine blocks the call. An error while evaluating any policy blocks it too, because Cedar on
   its own would just skip the failing policy.
 - **Postgres audit trail**: asynchronous, append-only (triggers reject `UPDATE`/`DELETE`/`TRUNCATE`),
   queryable with the `audit` subcommand ([ADR 0007](docs/adr/0007-async-audit.md)).
+- **Taint tracking**: output of untrusted tools (emails, web pages) is fingerprinted, never stored
+  as text. Exact values (emails, URLs, hosts, paths, IDs) and 5-word n-grams are recorded. Each
+  later call is checked against them, and policies see which arguments carry untrusted content as
+  `context.taint`. This catches, for example, a page that asks the agent to delete a file inside the
+  workspace, which the path rules alone would allow. It does **not** catch paraphrased or rebuilt
+  content; the limitations are listed in [ADR 0011](docs/adr/0011-taint-tracking.md) and asserted by tests.
+  Output that cannot be recorded is withheld from the agent.
 - **Per-session budget** in Redis: a limit on calls and on estimated cost per session and time
   window, checked atomically. Usage is visible to policies as `context.budget`. Only allowed calls
   count. If Redis is down or hangs, calls are denied when a 0.5 s per-operation deadline expires (measured:
@@ -142,8 +149,8 @@ when {
 };
 ```
 
-The examples are tested together against 27 scenarios, including bypass attempts (two recipients
-in one field, look-alike domains, `..` in paths, SSRF to `169.254.169.254`):
+The examples are tested together against 37 scenarios, including bypass attempts (two recipients
+in one field, look-alike domains, `..` in paths, SSRF to `169.254.169.254`) and tainted arguments:
 [`internal/policy/examples_test.go`](internal/policy/examples_test.go).
 
 ## Measured performance
@@ -154,11 +161,13 @@ Raw output: [`docs/benchmarks/2026-12-10-linux.txt`](docs/benchmarks/2026-12-10-
 
 | | p50 | p95 | p99 |
 |---|---|---|---|
-| Cedar decision, five example policies | 3.4 µs | 7.0–7.3 µs | 17–18 µs |
+| Cedar decision, seven example policies² | 3.4 µs | 7.2–7.3 µs | 18–19 µs |
 | Tool call, direct to the fake server | 76–78 µs | 139–145 µs | 352–358 µs |
 | Same call through the firewall, no policies | 143–148 µs | 263–273 µs | 574–589 µs |
 | Same call through the firewall, example policies | 161–165 µs | 274–287 µs | 590–625 µs |
 | Same, plus the session budget (Redis in another container)¹ | 511–514 µs | 641–645 µs | 954–980 µs |
+| Policies plus taint tracking, memory store³ | 187–195 µs | 322–343 µs | 697–801 µs |
+| Policies, budget and taint tracking, both in Redis³ | 1.09 ms | 1.33–1.36 ms | 1.62–1.67 ms |
 
 The project target is a **p95 under 10 ms** for decisions that need no human approval. The policy
 decision itself has a p95 of about 7 µs. A whole call through the firewall has a p95 of about
@@ -171,6 +180,13 @@ The two Redis round trips per call (read usage before the decision, consume afte
 0.37 ms. Raw output: [`docs/benchmarks/2026-12-10-linux-budget.txt`](docs/benchmarks/2026-12-10-linux-budget.txt).
 With Redis on another host, add that network's round-trip time twice. Calls that wait for a human are
 not included: their latency is the human's.
+
+² Re-measured with seven policies: [`docs/benchmarks/2026-12-10-linux-policy-7.txt`](docs/benchmarks/2026-12-10-linux-policy-7.txt).
+The benchmark call carries no taint context, so the two taint policies stop at their first condition.
+
+³ Three runs of 20,000 calls to an untrusted tool, so each call both checks its arguments and
+records its output. The full stack makes five Redis round trips per call. Raw output:
+[`docs/benchmarks/2026-12-10-linux-taint.txt`](docs/benchmarks/2026-12-10-linux-taint.txt).
 
 Percentiles cannot be measured on Windows: Go's monotonic clock there advances in ~0.5 ms steps. The
 benchmarks detect this and report only the mean.
@@ -192,6 +208,7 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
 - [0008 Session identity](docs/adr/0008-session-identity.md)
 - [0009 Per-session budget in Redis](docs/adr/0009-session-budget.md)
 - [0010 Human approval (CLI and Slack)](docs/adr/0010-human-approval.md)
+- [0011 Taint tracking by fingerprints](docs/adr/0011-taint-tracking.md)
 
 ## Known limitations
 
@@ -207,3 +224,6 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
   between replicas ([ADR 0010](docs/adr/0010-human-approval.md)).
 - Slack approval has been tested only against a fake Slack API.
 - Budget costs are estimates you configure per tool, not measured spend.
+- Taint tracking catches copied values and copied text, not paraphrase, values the model rebuilds
+  from pieces ("atacante at evil dot com"), or anything it transforms. Detection rates have not
+  been measured yet (phase 5). See [ADR 0011](docs/adr/0011-taint-tracking.md).
