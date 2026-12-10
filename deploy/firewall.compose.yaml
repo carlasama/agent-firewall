@@ -25,3 +25,17 @@ audit:
 
 metrics:
   addr: 0.0.0.0:9090
+
+budget:
+  redis_url: ${AGENT_FIREWALL_REDIS_URL}
+  max_calls: 200
+  max_cost_usd: 1.00
+  window: 24h
+  default_cost_usd: 0.001
+  tool_costs_usd: {send_email: 0.01, fetch_url: 0.002}
+
+approval:
+  timeout: 2m
+  control:
+    addr: 0.0.0.0:9091   # published on 127.0.0.1 only, see docker-compose.yml
+    token: ${AGENT_FIREWALL_CONTROL_TOKEN}

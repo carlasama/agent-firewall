@@ -42,3 +42,36 @@ audit:
 # Prometheus /metrics and /healthz. Empty disables.
 metrics:
   addr: 127.0.0.1:9090
+
+# Session identity over HTTP (stdio: one session per connection). A call with
+# no identity, or an invalid header value, is denied. See ADR 0008.
+# session:
+#   header: X-Agent-Session
+
+# Per-session budget, kept in Redis. Only allowed calls count. If Redis is
+# unreachable, every call is denied. Delete this section to disable budgets.
+# Costs are estimates you set per tool, not measured spend.
+budget:
+  redis_url: ${AGENT_FIREWALL_REDIS_URL}
+  max_calls: 200           # per session per window; 0 = unlimited
+  max_cost_usd: 1.00       # 0 = unlimited
+  window: 24h              # fixed window from the session's first call
+  default_cost_usd: 0.001
+  tool_costs_usd:
+    send_email: 0.01
+
+# Human approval for policies annotated @approval("required"). Without this
+# section those calls are denied. A timeout is a deny.
+approval:
+  timeout: 2m
+  control:
+    # Serves the approval API for the CLI (agent-firewall approvals | approve | deny)
+    # and, with Slack on, POST /slack/interactions. Keep it on localhost
+    # unless Slack must reach it; the API itself needs the bearer token.
+    addr: 127.0.0.1:9091
+    token: ${AGENT_FIREWALL_CONTROL_TOKEN}   # at least 32 characters
+  # slack:                 # all four or none
+  #   bot_token: ${SLACK_BOT_TOKEN}            # xoxb-, scope chat:write
+  #   channel: C0123456789
+  #   signing_secret: ${SLACK_SIGNING_SECRET}
+  #   approvers: [U0123456789]                 # Slack user ids allowed to click

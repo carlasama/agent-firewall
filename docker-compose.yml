@@ -1,9 +1,12 @@
-# Local stack: Postgres for the audit trail and the firewall in HTTP mode.
+# Local stack: Postgres for the audit trail, Redis for session budgets and the
+# firewall in HTTP mode.
 #
-#   cp .env.example .env
+#   cp .env.example .env   # then set real values
 #   docker compose up --build
 #
 # MCP endpoint: http://localhost:8080/mcp   Metrics: http://localhost:9090/metrics
+# Pending approvals:
+#   docker compose exec firewall agent-firewall approvals -config /etc/agent-firewall/firewall.yaml
 services:
   postgres:
     image: postgres:17-alpine
@@ -22,16 +25,37 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:8-alpine
+    # Losing the counters on restart would reset every session's budget, so
+    # keep append-only persistence on.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   firewall:
     build: .
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       AGENT_FIREWALL_DATABASE_URL: postgres://firewall:${POSTGRES_PASSWORD}@postgres:5432/firewall?sslmode=disable
+      AGENT_FIREWALL_REDIS_URL: redis://redis:6379/0
+      AGENT_FIREWALL_CONTROL_TOKEN: ${AGENT_FIREWALL_CONTROL_TOKEN:?set AGENT_FIREWALL_CONTROL_TOKEN in .env}
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"
+      - "127.0.0.1:9091:9091"
 
 volumes:
   pgdata:
+  redisdata:
