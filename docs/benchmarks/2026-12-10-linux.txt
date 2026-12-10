@@ -20,7 +20,7 @@ BenchmarkCallDirect-16                  	   39514	     90494 ns/op	     77820 p5
 BenchmarkCallDirect-16                  	   40188	     89659 ns/op	     76269 p50-ns	    139000 p95-ns	    357880 p99-ns	   29685 B/op	     267 allocs/op
 BenchmarkCallViaProxy-16                	   21648	    166828 ns/op	    148190 p50-ns	    272678 p95-ns	    574078 p99-ns	   57571 B/op	     481 allocs/op
 BenchmarkCallViaProxy-16                	   21889	    164289 ns/op	    144129 p50-ns	    266516 p95-ns	    577856 p99-ns	   57564 B/op	     481 allocs/op
-BenchmarkCallViaProxy-16                	   22114	    164059 ns/op	    143700 p50-ns	    263396 p95-ns	    578651 p99-ns	   57562 B/op	     481 allocs/op
+BenchmarkCallViaProxy-16                	   22114	    164059 ns/op	    143700 p50-ns	    263396 p95-ns	    588989 p99-ns	   57562 B/op	     481 allocs/op
 BenchmarkCallViaProxy-16                	   22069	    163775 ns/op	    143112 p50-ns	    263881 p95-ns	    573899 p99-ns	   57562 B/op	     481 allocs/op
 BenchmarkCallViaProxy-16                	   21966	    164046 ns/op	    143290 p50-ns	    264418 p95-ns	    578651 p99-ns	   57561 B/op	     481 allocs/op
 BenchmarkCallViaProxyWithPolicies-16    	   20072	    178683 ns/op	    161143 p50-ns	    279480 p95-ns	    589602 p99-ns	   60920 B/op	     530 allocs/op
