@@ -8,6 +8,7 @@
 package approval
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -38,6 +39,7 @@ type Pending struct {
 
 type waiter struct {
 	Pending
+	seq  uint64                       // arrival order, to break ties between equal timestamps
 	done chan pipeline.ApprovalResult // buffered, receives exactly one result
 }
 
@@ -45,6 +47,7 @@ type waiter struct {
 type Broker struct {
 	mu        sync.Mutex
 	pending   map[string]*waiter
+	seq       uint64
 	notifiers []Notifier
 	// passive is true when humans can poll for requests (the control API is
 	// on), so a request can be answered even if every notifier failed.
@@ -65,6 +68,8 @@ func NewBroker(log *slog.Logger, passive bool, notifiers ...Notifier) *Broker {
 func (b *Broker) Approve(ctx context.Context, req pipeline.ApprovalRequest) (pipeline.ApprovalResult, error) {
 	w := &waiter{Pending: Pending{Request: req, Since: time.Now()}, done: make(chan pipeline.ApprovalResult, 1)}
 	b.mu.Lock()
+	b.seq++
+	w.seq = b.seq
 	b.pending[req.ID] = w
 	b.mu.Unlock()
 	defer func() {
@@ -132,11 +137,16 @@ func (b *Broker) Resolve(id string, approved bool, by string) error {
 // Pending lists waiting requests, oldest first.
 func (b *Broker) Pending() []Pending {
 	b.mu.Lock()
-	out := make([]Pending, 0, len(b.pending))
+	ws := make([]*waiter, 0, len(b.pending))
 	for _, w := range b.pending {
-		out = append(out, w.Pending)
+		ws = append(ws, w)
 	}
 	b.mu.Unlock()
-	slices.SortFunc(out, func(a, b Pending) int { return a.Since.Compare(b.Since) })
+	// Arrival order: timestamps can tie (Windows clock steps are ~0.5ms).
+	slices.SortFunc(ws, func(a, b *waiter) int { return cmp.Compare(a.seq, b.seq) })
+	out := make([]Pending, len(ws))
+	for i, w := range ws {
+		out[i] = w.Pending
+	}
 	return out
 }
