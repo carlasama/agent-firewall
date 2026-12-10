@@ -1,0 +1,13 @@
+Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+go version go1.27.5 linux/amd64
+goos: linux
+goarch: amd64
+pkg: github.com/carlasama/agent-firewall/internal/policy
+cpu: AMD Ryzen 7 5700X 8-Core Processor             
+BenchmarkDecideExamples-16    	  786345	      4361 ns/op	      3420 p50-ns	      7190 p95-ns	     18248 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  796354	      4432 ns/op	      3440 p50-ns	      7340 p95-ns	     19251 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  781608	      4402 ns/op	      3421 p50-ns	      7150 p95-ns	     18160 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  787572	      4390 ns/op	      3400 p50-ns	      7230 p95-ns	     18401 p99-ns	    3158 B/op	      51 allocs/op
+BenchmarkDecideExamples-16    	  748278	      4390 ns/op	      3420 p50-ns	      7330 p95-ns	     18380 p99-ns	    3158 B/op	      51 allocs/op
+PASS
+ok  	github.com/carlasama/agent-firewall/internal/policy	17.326s

@@ -1,0 +1,17 @@
+Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+go version go1.27.5 linux/amd64
+goos: linux
+goarch: amd64
+pkg: github.com/carlasama/agent-firewall/internal/proxy
+cpu: AMD Ryzen 7 5700X 8-Core Processor             
+BenchmarkCallViaProxyWithPolicies-16            	   20000	    173167 ns/op	    152674 p50-ns	    272714 p95-ns	    640440 p99-ns	   60774 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16            	   20000	    170947 ns/op	    149725 p50-ns	    267508 p95-ns	    606600 p99-ns	   60752 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPolicies-16            	   20000	    173745 ns/op	    153185 p50-ns	    274778 p95-ns	    629829 p99-ns	   60747 B/op	     530 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndTaint-16    	   20000	    219340 ns/op	    194966 p50-ns	    342940 p95-ns	    800687 p99-ns	   67678 B/op	     587 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndTaint-16    	   20000	    211536 ns/op	    187236 p50-ns	    328500 p95-ns	    697443 p99-ns	   67509 B/op	     587 allocs/op
+BenchmarkCallViaProxyWithPoliciesAndTaint-16    	   20000	    211372 ns/op	    188036 p50-ns	    322449 p95-ns	    737942 p99-ns	   67433 B/op	     587 allocs/op
+BenchmarkCallViaProxyFullStack-16               	   20000	   1116272 ns/op	   1086223 p50-ns	   1328090 p95-ns	   1638090 p99-ns	   75450 B/op	     774 allocs/op
+BenchmarkCallViaProxyFullStack-16               	   20000	   1122090 ns/op	   1088543 p50-ns	   1355759 p95-ns	   1667851 p99-ns	   75218 B/op	     774 allocs/op
+BenchmarkCallViaProxyFullStack-16               	   20000	   1117020 ns/op	   1085844 p50-ns	   1332210 p95-ns	   1620290 p99-ns	   75189 B/op	     773 allocs/op
+PASS
+ok  	github.com/carlasama/agent-firewall/internal/proxy	90.586s

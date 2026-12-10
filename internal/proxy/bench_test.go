@@ -12,6 +12,8 @@ import (
 	"github.com/carlasama/agent-firewall/internal/budget"
 	"github.com/carlasama/agent-firewall/internal/pipeline"
 	"github.com/carlasama/agent-firewall/internal/policy"
+	"github.com/carlasama/agent-firewall/internal/redisx"
+	"github.com/carlasama/agent-firewall/internal/taint"
 )
 
 func osMkdirTemp() (string, error) { return os.MkdirTemp("", "agent-firewall-test-") }
@@ -83,6 +85,35 @@ func BenchmarkCallViaProxyWithPoliciesAndBudget(b *testing.B) {
 	}
 	defer lim.Close()
 	benchViaProxyOpts(b, examplePolicies(b), pipeline.Options{Budget: lim})
+}
+
+// BenchmarkCallViaProxyWithPoliciesAndTaint: read_email is an untrusted source,
+// so every call checks its arguments and fingerprints its output (memory store).
+func BenchmarkCallViaProxyWithPoliciesAndTaint(b *testing.B) {
+	tr := taint.New(taint.NewMemory(1<<30, time.Hour), taint.Config{Untrusted: []string{"read_email", "fetch_url"}})
+	benchViaProxyOpts(b, examplePolicies(b), pipeline.Options{Taint: tr})
+}
+
+// BenchmarkCallViaProxyFullStack: policies, budget and taint, both in Redis
+// (AGENT_FIREWALL_TEST_REDIS_URL).
+func BenchmarkCallViaProxyFullStack(b *testing.B) {
+	url := os.Getenv("AGENT_FIREWALL_TEST_REDIS_URL")
+	if url == "" {
+		b.Skip("AGENT_FIREWALL_TEST_REDIS_URL not set")
+	}
+	lim, err := budget.Open(context.Background(), url, budget.Config{MaxCalls: 1 << 62, Window: time.Hour})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer lim.Close()
+	c, err := redisx.Open(context.Background(), url)
+	if err != nil {
+		b.Fatal(err)
+	}
+	store := taint.NewRedis(c, 1<<30, time.Hour, time.Second)
+	defer store.Close()
+	tr := taint.New(store, taint.Config{Untrusted: []string{"read_email", "fetch_url"}})
+	benchViaProxyOpts(b, examplePolicies(b), pipeline.Options{Budget: lim, Taint: tr})
 }
 
 func examplePolicies(b *testing.B) *policy.Engine {
