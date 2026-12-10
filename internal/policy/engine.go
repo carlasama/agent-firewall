@@ -5,7 +5,8 @@
 //	principal  Session::"<session id>"
 //	action     Action::"<tool>"            in Action::"class:<class>" for each class in the config
 //	resource   Tool::"<upstream>/<tool>"   in Upstream::"<upstream>"
-//	context    { tool: String, upstream: String, args: Record }
+//	context    { tool: String, upstream: String, args: Record,
+//	             budget?: { calls, max_calls, cost_micros, max_cost_micros: Long } }
 //
 // Cedar's own rules apply: no matching permit means deny, and any matching
 // forbid beats every permit. On top of that, this package adds two rules
@@ -163,15 +164,25 @@ func (e *Engine) Decide(_ context.Context, call pipeline.ToolCall) (pipeline.Ver
 		// Not an internal failure: the input is unusable. Deny with the reason.
 		return pipeline.Verdict{Decision: pipeline.Deny, Reason: err.Error()}, nil
 	}
+	ctxMap := cedar.RecordMap{
+		"tool":     cedar.String(call.Tool),
+		"upstream": cedar.String(call.Upstream),
+		"args":     args,
+	}
+	if b := call.Budget; b.Enabled {
+		// Usage before this call. Limits of 0 mean unlimited.
+		ctxMap["budget"] = cedar.NewRecord(cedar.RecordMap{
+			"calls":           cedar.Long(b.Calls),
+			"max_calls":       cedar.Long(b.MaxCalls),
+			"cost_micros":     cedar.Long(b.CostMicros),
+			"max_cost_micros": cedar.Long(b.MaxCostMicros),
+		})
+	}
 	req := cedar.Request{
 		Principal: cedar.NewEntityUID(typeSession, cedar.String(call.SessionID)),
 		Action:    cedar.NewEntityUID(typeAction, cedar.String(call.Tool)),
 		Resource:  cedar.NewEntityUID(typeTool, cedar.String(call.Upstream+"/"+call.Tool)),
-		Context: cedar.NewRecord(cedar.RecordMap{
-			"tool":     cedar.String(call.Tool),
-			"upstream": cedar.String(call.Upstream),
-			"args":     args,
-		}),
+		Context:   cedar.NewRecord(ctxMap),
 	}
 	decision, diag := cedar.Authorize(e.policies, e.entitiesFor(call.Upstream, call.Tool), req)
 

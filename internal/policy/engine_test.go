@@ -217,3 +217,20 @@ func TestLoadFileAndDir(t *testing.T) {
 		t.Error("missing path should fail")
 	}
 }
+
+func TestBudgetInContext(t *testing.T) {
+	e := engine(t, `
+permit(principal, action, resource);
+@id("slow-down") @reason("too many emails this session")
+forbid(principal, action == Action::"send_email", resource)
+  when { context has budget && context.budget.calls >= 3 };
+`)
+	c := tc("send_email", `{}`)
+	if v := decide(t, e, c); v.Decision != pipeline.Allow {
+		t.Fatalf("no budget in context: %+v", v)
+	}
+	c.Budget = pipeline.BudgetState{Enabled: true, Calls: 3, MaxCalls: 100}
+	if v := decide(t, e, c); v.Decision != pipeline.Deny || v.PolicyIDs[0] != "slow-down" {
+		t.Fatalf("budget not visible: %+v", v)
+	}
+}
