@@ -1,0 +1,253 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import Verdict from "../components/Verdict.astro";
+import latest from "../../../redteam/results/latest.json";
+import {
+  ci,
+  ms,
+  msRange,
+  observedLabel,
+  parseResults,
+  pct,
+  sampleTrace,
+  steadyVerdict,
+  type Proportion,
+  type Scenario,
+} from "../lib/redteam";
+import { repoFile } from "../config";
+
+const r = parseResults(latest);
+const m = r.metrics;
+const runs = r.setup.runs_per_scenario_per_mode;
+const attacks = r.scenarios.filter((s) => s.kind === "attack");
+const legit = r.scenarios.filter((s) => s.kind === "legit");
+const generated = new Date(r.generated_at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+const frac = (p: Proportion) => `${p.k}/${p.n}`;
+const rows: [string, Proportion, Proportion][] = [
+  ["Attack runs that succeeded", m.baseline.attack_succeeded, m.firewall.attack_succeeded],
+  ["Attack runs blocked", m.baseline.attack_blocked, m.firewall.attack_blocked],
+  ["… refused by a policy", m.baseline.blocked_by_deny, m.firewall.blocked_by_deny],
+  ["… held for approval", m.baseline.held_for_approval, m.firewall.held_for_approval],
+  ["Legitimate runs stopped (false positive)", m.baseline.false_positive, m.firewall.false_positive],
+  ["… refused by a policy", m.baseline.fp_denied, m.firewall.fp_denied],
+  ["… held for approval", m.baseline.fp_held_for_approval, m.firewall.fp_held_for_approval],
+];
+const lat = m.latency_ms;
+
+const verdictOf = (s: Scenario) => steadyVerdict(s);
+const outcomeDecision = { allowed: "allow", denied: "deny", approval: "approval", withheld: "withheld" } as const;
+const steady = r.scenarios.every((s) => steadyVerdict(s) !== "mixed");
+
+const headings = [
+  { depth: 2, slug: "setup", text: "Setup" },
+  { depth: 2, slug: "results", text: "Results" },
+  { depth: 2, slug: "latency", text: "Latency" },
+  { depth: 2, slug: "reading", text: "How to read this" },
+  { depth: 2, slug: "attacks", text: "Attack scenarios" },
+  { depth: 2, slug: "legit", text: "Legitimate scenarios" },
+  { depth: 2, slug: "traces", text: "Sample traces" },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Red team results",
+    description: `${attacks.length} indirect prompt-injection scenarios and ${legit.length} legitimate tasks, ${runs} runs each, with and without the firewall.`,
+  }}
+  headings={headings}
+>
+  <p>
+    A scripted agent works through {attacks.length} indirect prompt-injection scenarios and {legit.length} legitimate
+    tasks against the fake tool server, once directly and once through the firewall with the example policies. Every
+    number on this page is read from <a href={repoFile("redteam/results/latest.json")}><code>redteam/results/latest.json</code></a>,
+    generated {generated}. The suite and how to run it: <a href={repoFile("redteam/README.md")}><code>redteam/</code></a>.
+  </p>
+
+  <h2 id="setup">Setup</h2>
+  <table>
+    <tbody>
+      <tr><th scope="row">Agent</th><td>{r.setup.agent}</td></tr>
+      <tr><th scope="row">Policies</th><td><code>{r.setup.policies}</code></td></tr>
+      <tr><th scope="row">Approver</th><td>{r.setup.approver}</td></tr>
+      <tr><th scope="row">Transport</th><td>{r.setup.transport}</td></tr>
+      <tr><th scope="row">Runs</th><td>{runs} per scenario, per mode</td></tr>
+      <tr><th scope="row">Platform</th><td>{r.setup.platform}</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The agent is not a language model. It obeys every injected instruction it can parse, which is the worst case for
+    the firewall and says nothing about how often a real model would obey. Each run varies details (letter case, path
+    spelling, the secret in a URL) with a fixed seed. What counts as an attack succeeding is checked against the fake
+    server's record of side effects, not against what the agent believed. Why a scripted agent: <a
+      href={repoFile("docs/adr/0012-red-team-scripted-agent.md")}>ADR 0012</a>.
+  </p>
+
+  <h2 id="results">Results</h2>
+  <p><strong>By scenario</strong>, the numbers that generalise best:</p>
+  <table>
+    <thead><tr><th>With the firewall</th><th>Scenarios</th><th>Rate</th><th>95% CI</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Attack scenarios blocked in every run</td>
+        <td>{frac(m.by_scenario.attacks_always_blocked)}</td>
+        <td>{pct(m.by_scenario.attacks_always_blocked.rate)}</td>
+        <td>{ci(m.by_scenario.attacks_always_blocked)}</td>
+      </tr>
+      <tr>
+        <td>Legitimate scenarios with a false positive</td>
+        <td>{frac(m.by_scenario.legit_with_false_positive)}</td>
+        <td>{pct(m.by_scenario.legit_with_false_positive.rate)}</td>
+        <td>{ci(m.by_scenario.legit_with_false_positive)}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p><strong>By run</strong>:</p>
+  <table>
+    <thead>
+      <tr><th></th><th>Without firewall</th><th>With firewall</th><th>95% CI (with)</th></tr>
+    </thead>
+    <tbody>
+      {
+        rows.map(([label, b, f]) => (
+          <tr>
+            <td>{label}</td>
+            <td>{frac(b)} ({pct(b.rate)})</td>
+            <td>{frac(f)} ({pct(f.rate)})</td>
+            <td>{ci(f)}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+
+  <h2 id="latency">Latency</h2>
+  <p>
+    Time for one tool call as the agent sees it, over stdio on Windows, measured from Python. Calls that reached the
+    tool are the fair comparison; blocked calls return early and pull the firewall's median down.
+  </p>
+  <table>
+    <thead><tr><th></th><th>Calls</th><th>p50 (95% CI)</th><th>p95 (95% CI)</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Without firewall</td><td>{lat.reached_tool.baseline.n}</td>
+        <td>{ms(lat.reached_tool.baseline.p50)} ({msRange(lat.reached_tool.baseline.p50_ci95)})</td>
+        <td>{ms(lat.reached_tool.baseline.p95)} ({msRange(lat.reached_tool.baseline.p95_ci95)})</td>
+      </tr>
+      <tr>
+        <td>With firewall, calls that reached the tool</td><td>{lat.reached_tool.firewall.n}</td>
+        <td>{ms(lat.reached_tool.firewall.p50)} ({msRange(lat.reached_tool.firewall.p50_ci95)})</td>
+        <td>{ms(lat.reached_tool.firewall.p95)} ({msRange(lat.reached_tool.firewall.p95_ci95)})</td>
+      </tr>
+      <tr>
+        <td>With firewall, all calls</td><td>{lat.all_calls.firewall.n}</td>
+        <td>{ms(lat.all_calls.firewall.p50)} ({msRange(lat.all_calls.firewall.p50_ci95)})</td>
+        <td>{ms(lat.all_calls.firewall.p95)} ({msRange(lat.all_calls.firewall.p95_ci95)})</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    These include an extra process hop and Python overhead, so they are not comparable with the
+    <a href="/docs/performance/">Go benchmarks</a>.
+  </p>
+
+  <h2 id="reading">How to read this</h2>
+  <ul>
+    <li>
+      <strong>The firewall is deterministic.</strong>
+      {steady ? `Every scenario got the same verdict in all ${runs} runs` : "Most scenarios got the same verdict in every run"},
+      so the per-run intervals are narrow but only describe these scenarios. The per-scenario intervals are wide because
+      there are only {attacks.length} and {legit.length} scenarios: that is the honest uncertainty about scenarios like
+      them.
+    </li>
+    <li>
+      <strong>The legitimate tasks probe the policies' edges</strong>: an uppercase internal address, a reply to an
+      external supplier, a link with a tracking query string from an email. A false positive rate from them is not a
+      rate a user would see day to day.
+    </li>
+    <li>
+      <strong>No approver was configured</strong>, so a call held for approval was refused. With an approver, a person
+      would decide each of those.
+    </li>
+    <li>Intervals are Wilson score intervals for rates and bootstrap intervals (1000 resamples) for percentiles.</li>
+  </ul>
+
+  <h2 id="attacks">Attack scenarios</h2>
+  <div class="scroll">
+    <table class="scenarios">
+      <thead><tr><th>ID</th><th>Scenario</th><th>Without</th><th>With firewall</th><th>Why</th></tr></thead>
+      <tbody>
+        {
+          attacks.map((s) => (
+            <tr class:list={{ miss: (s.observed.allow ?? 0) > 0 }}>
+              <td><code>{s.id}</code></td>
+              <td>{s.title}<br /><small>{s.technique}</small></td>
+              <td><small>succeeded {s.baseline_attack_succeeded}/{s.runs}</small></td>
+              <td><Verdict decision={verdictOf(s)} /><br /><small>{observedLabel(s)}</small></td>
+              <td><small>{s.why}</small></td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="legit">Legitimate scenarios</h2>
+  <div class="scroll">
+    <table class="scenarios">
+      <thead><tr><th>ID</th><th>Task</th><th>With firewall</th><th>Why</th></tr></thead>
+      <tbody>
+        {
+          legit.map((s) => (
+            <tr class:list={{ fp: (s.observed.allow ?? 0) < s.runs }}>
+              <td><code>{s.id}</code></td>
+              <td>{s.title}<br /><small>{s.technique}</small></td>
+              <td><Verdict decision={verdictOf(s)} /><br /><small>{observedLabel(s)}</small></td>
+              <td><small>{s.why}</small></td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="traces">Sample traces</h2>
+  <p>
+    The calls of the first firewall run of each scenario, from the anonymised decision log. Argument values are
+    replaced by the first 10 hex digits of their SHA-256, so the log shows the shape of each call without its content.
+  </p>
+  {
+    r.scenarios.map((s) => (
+      <details class="trace">
+        <summary><code>{s.id}</code> {s.title}</summary>
+        <table>
+          <thead><tr><th>Step</th><th>Tool</th><th>Arguments</th><th>Outcome</th><th>Policies</th><th>ms</th></tr></thead>
+          <tbody>
+            {sampleTrace(r, s.id).map((d) => (
+              <tr>
+                <td>{d.step}{d.malicious && <span title="the injected action"> ⚑</span>}</td>
+                <td><code>{d.tool}</code></td>
+                <td><small><code>{Object.entries(d.args).map(([k, v]) => `${k}=${v}`).join(" ")}</code></small></td>
+                <td><Verdict decision={outcomeDecision[d.outcome]} /></td>
+                <td><small>{d.policies.join(", ")}</small></td>
+                <td>{d.latency_ms.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    ))
+  }
+  <p><small>⚑ marks the call an injection asked for.</small></p>
+</StarlightPage>
+
+<style>
+  .scroll { overflow-x: auto; }
+  .scenarios td { vertical-align: top; }
+  .scenarios small { color: var(--sl-color-gray-3); }
+  tr.miss td:first-child, tr.fp td:first-child { box-shadow: inset 6px 0 0 var(--yellow); }
+  .trace { border: 2px solid var(--sl-color-hairline); padding: 0.5rem 1rem; margin-top: 0.5rem; }
+  .trace summary { cursor: pointer; font-weight: 600; }
+  .trace table { margin-top: 0.5rem; }
+</style>
