@@ -171,6 +171,14 @@ h1#_top {
   border-collapse: collapse;
   border: 2px solid var(--sl-color-hairline);
 }
+/* Starlight makes tables display: block (to scroll), so a short table leaves
+   its frame partly empty. Fill the frame from 50em up; below, keep scrolling. */
+@media (min-width: 50em) {
+  .sl-markdown-content table {
+    display: table;
+    width: 100%;
+  }
+}
 .sl-markdown-content th {
   font-family: var(--font-plate);
   font-stretch: 125%;
