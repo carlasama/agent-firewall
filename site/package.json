@@ -1,0 +1,25 @@
+{
+  "name": "agent-firewall-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build && node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "@cedar-policy/cedar-wasm": "^4.15.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/big-shoulders-stencil": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "astro": "^7.5.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

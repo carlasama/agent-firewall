@@ -1,0 +1,67 @@
+{
+  "$comment": "A small Cedar grammar for code highlighting on the site. Not a validator: the playground parses policies with Cedar itself.",
+  "name": "cedar",
+  "scopeName": "source.cedar",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#annotation" },
+    { "include": "#string" },
+    { "include": "#entity" },
+    {
+      "name": "keyword.control.effect.cedar",
+      "match": "\\b(permit|forbid)\\b"
+    },
+    {
+      "name": "keyword.control.condition.cedar",
+      "match": "\\b(when|unless|if|then|else)\\b"
+    },
+    {
+      "name": "keyword.operator.word.cedar",
+      "match": "\\b(in|has|like|is)\\b"
+    },
+    {
+      "name": "variable.language.cedar",
+      "match": "\\b(principal|action|resource|context)\\b"
+    },
+    {
+      "name": "constant.language.boolean.cedar",
+      "match": "\\b(true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.cedar",
+      "match": "\\b\\d+\\b"
+    },
+    {
+      "name": "entity.name.function.cedar",
+      "match": "\\.(contains|containsAll|containsAny|isEmpty|lessThan|greaterThan|isIpv4|isIpv6|isLoopback|isInRange|getTag|hasTag)\\b",
+      "captures": { "1": { "name": "entity.name.function.cedar" } }
+    },
+    {
+      "name": "keyword.operator.cedar",
+      "match": "==|!=|<=|>=|&&|\\|\\||[!<>+\\-*]"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.cedar",
+      "match": "//.*$"
+    },
+    "annotation": {
+      "match": "(@[A-Za-z_][A-Za-z0-9_]*)",
+      "captures": { "1": { "name": "storage.type.annotation.cedar" } }
+    },
+    "string": {
+      "name": "string.quoted.double.cedar",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.cedar", "match": "\\\\." }]
+    },
+    "entity": {
+      "match": "\\b([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)(::)",
+      "captures": {
+        "1": { "name": "entity.name.type.cedar" },
+        "2": { "name": "punctuation.separator.namespace.cedar" }
+      }
+    }
+  }
+}

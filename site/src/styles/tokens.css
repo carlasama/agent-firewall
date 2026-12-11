@@ -40,7 +40,7 @@
 
   /* Type */
   --font-stencil: "Big Shoulders Stencil", "Arial Narrow", sans-serif;
-  --font-plate: "Archivo", "Arial", sans-serif; /* used at font-stretch 125% */
+  --font-plate: "Archivo Variable", "Archivo", "Arial", sans-serif; /* used at font-stretch 125% */
   --font-body: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "Consolas", monospace;
 

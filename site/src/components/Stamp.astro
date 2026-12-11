@@ -1,0 +1,26 @@
+---
+// A rubber-stamp verdict for inspection tickets.
+interface Props {
+  decision: "allow" | "deny" | "approval";
+}
+const { decision } = Astro.props;
+const label = { allow: "Cleared", deny: "Denied", approval: "Hold" }[decision];
+---
+
+<span class={`stamp stamp--${decision}`}>{label}</span>
+
+<style>
+  .stamp {
+    display: inline-block;
+    font: 900 2rem/1 var(--font-stencil);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 4px double currentColor;
+    padding: 4px 12px;
+    transform: rotate(-7deg);
+    white-space: nowrap;
+  }
+  .stamp--deny { color: var(--deny-text); }
+  .stamp--approval { color: var(--hold-text); transform: rotate(5deg); }
+  .stamp--allow { color: var(--allow-text); transform: rotate(-3deg); }
+</style>

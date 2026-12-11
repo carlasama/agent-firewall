@@ -1,0 +1,227 @@
+/*
+ * Starlight in "Posto de Controle" colours. Starlight's own styles live in
+ * cascade layers, so these unlayered rules win without !important.
+ *
+ * Starlight's scale: --sl-color-white is the strongest text, --sl-color-black
+ * the page background, gray-1..7 in between.
+ */
+
+/* Dark (Starlight's base) */
+:root {
+  --sl-color-white: #ece8dc;
+  --sl-color-gray-1: #dcd8cc;
+  --sl-color-gray-2: #c8c4b8;
+  --sl-color-gray-3: #a19d92;
+  --sl-color-gray-4: #6d6a61;
+  --sl-color-gray-5: #3a3833;
+  --sl-color-gray-6: #1d1d1a;
+  --sl-color-black: #0e0e0c;
+
+  --sl-color-accent-low: #3a2e00;
+  --sl-color-accent: #ffc700;
+  --sl-color-accent-high: #ffc700;
+  --sl-color-text-accent: #ffc700; /* 12.35:1 on night */
+
+  --sl-color-orange-low: #3a2400;
+  --sl-color-orange: #e07b00;
+  --sl-color-orange-high: #ff9a1f;
+  --sl-color-green-low: #0f2d1c;
+  --sl-color-green: #2f9a5d;
+  --sl-color-green-high: #4cc27f;
+  --sl-color-red-low: #3a0f0c;
+  --sl-color-red: #d7261e;
+  --sl-color-red-high: #ff5a4e;
+  --sl-color-blue-low: #1d1d1a;
+  --sl-color-blue: #a19d92;
+  --sl-color-blue-high: #ece8dc;
+  --sl-color-purple-low: #1d1d1a;
+  --sl-color-purple: #a19d92;
+  --sl-color-purple-high: #ece8dc;
+
+  --sl-color-bg-nav: #0e0e0c;
+  --sl-color-bg-sidebar: #0e0e0c;
+  --sl-color-hairline: #ece8dc;
+  --sl-color-hairline-light: #3a3833;
+  --sl-color-hairline-shade: #ece8dc;
+
+  --sl-font: var(--font-body);
+  --sl-font-mono: var(--font-mono);
+  --sl-shadow-sm: none;
+  --sl-shadow-md: 4px 4px 0 var(--sl-color-gray-5);
+  --sl-shadow-lg: 6px 6px 0 var(--sl-color-gray-5);
+  --sl-line-height-headings: 1;
+}
+
+:root[data-theme="light"] {
+  --sl-color-white: #141414;
+  --sl-color-gray-1: #23221f;
+  --sl-color-gray-2: #2f2e2a; /* body text: 12.4:1 on paper */
+  --sl-color-gray-3: #5a574f; /* 6.27:1 */
+  --sl-color-gray-4: #8a867b;
+  --sl-color-gray-5: #c9c4b6;
+  --sl-color-gray-6: #e4e0d4;
+  --sl-color-gray-7: #ebe8de;
+  --sl-color-black: #f2efe6;
+
+  /* Yellow cannot be text on paper (1.36:1): links are ink, marked yellow. */
+  --sl-color-accent-low: #ffe27a;
+  --sl-color-accent: #141414;
+  --sl-color-accent-high: #141414;
+  --sl-color-text-accent: #141414;
+  --sl-color-text-invert: #141414;
+  --sl-color-bg-accent: #ffc700;
+
+  --sl-color-orange-low: #fbe3c4;
+  --sl-color-orange: #e07b00;
+  --sl-color-orange-high: #9a5200;
+  --sl-color-green-low: #d5eadb;
+  --sl-color-green: #1f7a47;
+  --sl-color-green-high: #1a6b3e;
+  --sl-color-red-low: #f6d6d3;
+  --sl-color-red: #d7261e;
+  --sl-color-red-high: #b81f18;
+  --sl-color-blue-low: #e4e0d4;
+  --sl-color-blue: #5a574f;
+  --sl-color-blue-high: #141414;
+  --sl-color-purple-low: #e4e0d4;
+  --sl-color-purple: #5a574f;
+  --sl-color-purple-high: #141414;
+
+  --sl-color-bg-nav: #f2efe6;
+  --sl-color-bg-sidebar: #f2efe6;
+  --sl-color-hairline: #141414;
+  --sl-color-hairline-light: #c9c4b6;
+  --sl-color-hairline-shade: #141414;
+  --sl-color-bg-inline-code: #e4e0d4;
+}
+
+/* Square everything. */
+.sl-flex *,
+.sl-markdown-content *,
+starlight-tabs *,
+.card,
+.sl-link-button,
+site-search button,
+dialog {
+  border-radius: 0;
+}
+
+/* Header: a hazard band above a 2px rule. */
+.header {
+  border-bottom: 2px solid var(--sl-color-hairline) !important;
+}
+.page > header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 6px;
+  background: repeating-linear-gradient(-45deg, var(--yellow) 0 8px, var(--ink) 8px 16px);
+}
+
+/* Headings in stencil, plates for small labels. */
+.sl-markdown-content :is(h1, h2, h3),
+h1#_top {
+  font-family: var(--font-stencil);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.sl-markdown-content h4,
+.sidebar-content .group-label .large,
+.sidebar-content summary .large {
+  font-family: var(--font-plate);
+  font-stretch: 125%;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.sidebar-content summary .large {
+  font-size: var(--sl-text-xs);
+}
+
+/* Links: ink with a yellow underline in light mode, yellow in dark. */
+.sl-markdown-content a:not(.sl-link-button, .card a) {
+  text-decoration-color: var(--yellow);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:hover {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+/* Current sidebar page: a yellow plate with ink text in both modes. */
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover,
+.sidebar-content a[aria-current="page"]:focus {
+  background: var(--yellow);
+  color: var(--ink);
+  font-weight: 600;
+  border-left: 4px solid var(--ink);
+}
+
+/* Inline code and code blocks. */
+.sl-markdown-content :not(pre) > code {
+  border: 1px solid var(--sl-color-hairline-light);
+  padding: 0.05em 0.3em;
+}
+
+/* Tables: 2px rules, plate headers. */
+.sl-markdown-content table {
+  border-collapse: collapse;
+  border: 2px solid var(--sl-color-hairline);
+}
+.sl-markdown-content th {
+  font-family: var(--font-plate);
+  font-stretch: 125%;
+  font-size: var(--sl-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-bottom: 2px solid var(--sl-color-hairline);
+}
+
+/* Asides: square, with a thick left rule. */
+.starlight-aside {
+  border-inline-start-width: 6px;
+}
+
+/* Buttons. */
+.sl-link-button {
+  font-family: var(--font-plate);
+  font-stretch: 125%;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  border: 2px solid var(--sl-color-white);
+}
+.sl-link-button.primary {
+  background: var(--yellow);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 4px 4px 0 var(--sl-color-white);
+}
+
+/* Verdict badges used across the site. */
+.verdict {
+  display: inline-block;
+  font: 800 0.72rem/1.2 var(--font-plate);
+  font-stretch: 125%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.2em 0.5em;
+  border: 2px solid currentColor;
+  white-space: nowrap;
+}
+.verdict--deny { color: var(--deny-text); }
+.verdict--approval { color: var(--hold-text); }
+.verdict--allow { color: var(--allow-text); }
+.verdict--mixed,
+.verdict--withheld { color: var(--fg-muted); }
+
+/* Starlight's tables have no outer padding; inside a 2px frame they need it. */
+.sl-markdown-content :is(th, td):first-child {
+  padding-inline-start: 0.75rem;
+}
+.sl-markdown-content :is(th, td):last-child {
+  padding-inline-end: 0.75rem;
+}

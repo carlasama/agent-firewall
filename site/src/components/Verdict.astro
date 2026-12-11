@@ -1,0 +1,11 @@
+---
+// A verdict badge: deny, approval, allow, withheld (the tool ran, the agent
+// did not get its output), or mixed for runs that differed.
+interface Props {
+  decision: "allow" | "deny" | "approval" | "withheld" | "mixed";
+}
+const { decision } = Astro.props;
+const label = { allow: "allowed", deny: "denied", approval: "held", withheld: "withheld", mixed: "mixed" }[decision];
+---
+
+<span class={`verdict verdict--${decision}`}>{label}</span>

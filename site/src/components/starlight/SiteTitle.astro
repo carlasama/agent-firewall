@@ -1,0 +1,30 @@
+---
+// The site title with the hazard-stripe mark, linking home.
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title sl-flex">
+  <span class="mark" aria-hidden="true"></span>
+  <span translate="no">{siteTitle}</span>
+</a>
+
+<style>
+  .site-title {
+    align-items: center;
+    gap: 0.6rem;
+    font: 900 1.45rem/1 var(--font-stencil);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sl-color-white);
+    text-decoration: none;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .mark {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--sl-color-white);
+    background: repeating-linear-gradient(-45deg, var(--yellow) 0 6px, var(--ink) 6px 12px);
+  }
+</style>

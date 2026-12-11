@@ -12,3 +12,8 @@ coverage.*
 /redteam/bin/
 /redteam/.venv/
 __pycache__/
+
+# Site
+/site/node_modules/
+/site/dist/
+/site/.astro/

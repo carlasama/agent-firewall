@@ -1,0 +1,66 @@
+---
+// An inspection ticket: one tool call, its arguments and the verdict stamp.
+import Stamp from "./Stamp.astro";
+
+interface Props {
+  number: string;
+  session: string;
+  tool: string;
+  args: [string, string][];
+  taint?: string;
+  decision: "allow" | "deny" | "approval";
+  policy: string;
+}
+const { number, session, tool, args, taint, decision, policy } = Astro.props;
+const whyClass = { allow: "allow", deny: "deny", approval: "hold" }[decision];
+---
+
+<article class="ticket">
+  <div class="head"><span>Call {number}</span><span>session {session}</span></div>
+  <div class="body">
+    <div class="tool">{tool}</div>
+    {args.map(([k, v]) => <div><span class="k">{k}:</span> {v}</div>)}
+    {taint && <div><span class="k">taint:</span> <span class="tainted">{taint}</span></div>}
+    <div class={`why why--${whyClass}`}>policy: {policy}</div>
+  </div>
+  <div class="stamp-slot"><Stamp decision={decision} /></div>
+</article>
+
+<style>
+  .ticket {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    background: var(--bg-raised);
+    border: var(--border);
+    font: 400 0.9rem/1.5 var(--font-mono);
+    box-shadow: var(--shadow-print);
+  }
+  .head {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--s-3);
+    border-bottom: var(--border);
+    padding: var(--s-2) var(--s-4);
+    font: 800 0.72rem/1.4 var(--font-plate);
+    font-stretch: 125%;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .body { padding: var(--s-3) var(--s-4) var(--s-4); overflow-wrap: anywhere; }
+  .tool { font-weight: 600; }
+  .k { color: var(--fg-muted); }
+  .why { margin-top: var(--s-2); font-size: 0.8rem; }
+  .why--deny { color: var(--deny-text); }
+  .why--hold { color: var(--hold-text); }
+  .why--allow { color: var(--allow-text); }
+  .tainted { font-size: 0.8rem; font-weight: 600; border: 2px solid currentColor; padding: 0 4px; color: var(--hold-text); }
+  .stamp-slot { margin: 0 var(--s-4) 0 var(--s-2); }
+  @media (max-width: 860px) {
+    .body { padding: var(--s-3); font-size: 0.82rem; }
+    .stamp-slot { margin-right: var(--s-3); }
+    .stamp-slot :global(.stamp) { font-size: 1.5rem; }
+  }
+</style>
