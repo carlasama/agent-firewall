@@ -1,0 +1,113 @@
+/*
+ * "Posto de Controle" design tokens.
+ *
+ * A checkpoint, not a dashboard: printed paper, black ink, safety yellow
+ * and the three colours a guard's stamp comes in. Square corners and 2px
+ * rules everywhere; nothing glows, nothing is translucent.
+ *
+ * Base colours are the spec's. The *-text variants are darker (light mode)
+ * or lighter (dark mode) versions for small text, chosen so every pair used
+ * for text is at least 4.5:1 (WCAG AA). Measured ratios are noted inline.
+ */
+
+:root {
+  /* Palette (spec) */
+  --paper: #f2efe6;
+  --ink: #141414;
+  --yellow: #ffc700;
+  --red: #d7261e;
+  --green: #1f7a47;
+  --amber: #e07b00;
+  --night: #0e0e0c;
+
+  /* Surfaces and text, light mode */
+  --bg: var(--paper);
+  --bg-raised: #fbf9f3;
+  --fg: var(--ink);
+  --fg-muted: #5a574f;            /* 6.27:1 on paper */
+  --rule: var(--ink);
+
+  /* Verdicts. Base colours fill stamps and bars (large type, >= 3:1);
+     the -text versions carry small text. */
+  --deny: var(--red);
+  --deny-text: #b81f18;           /* 5.62:1 on paper */
+  --allow: var(--green);
+  --allow-text: #1a6b3e;          /* 5.68:1 on paper */
+  --hold: var(--amber);
+  --hold-text: #9a5200;           /* 5.10:1 on paper */
+  --caution: var(--yellow);       /* only ever behind ink: 11.77:1 */
+  --on-caution: var(--ink);
+
+  /* Type */
+  --font-stencil: "Big Shoulders Stencil", "Arial Narrow", sans-serif;
+  --font-plate: "Archivo", "Arial", sans-serif; /* used at font-stretch 125% */
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Consolas", monospace;
+
+  --step--1: clamp(0.83rem, 0.8rem + 0.15vw, 0.9rem);
+  --step-0: clamp(1rem, 0.96rem + 0.2vw, 1.125rem);
+  --step-1: clamp(1.25rem, 1.15rem + 0.5vw, 1.5rem);
+  --step-2: clamp(1.6rem, 1.4rem + 1vw, 2.2rem);
+  --step-3: clamp(2.4rem, 1.9rem + 2.5vw, 4rem);
+  --step-4: clamp(3.4rem, 2.4rem + 5vw, 7.5rem);
+
+  --tracking-plate: 0.14em;
+
+  /* Space: a 4px grid */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-6: 1.5rem;
+  --s-8: 2rem;
+  --s-12: 3rem;
+  --s-16: 4rem;
+  --s-24: 6rem;
+
+  /* Lines and shapes */
+  --border: 2px solid var(--rule);
+  --border-heavy: 4px solid var(--rule);
+  --radius: 0;
+  --shadow-print: 6px 6px 0 var(--ink); /* offset block, never a blur */
+  --measure: 66ch;
+  --page: 76rem;
+
+  /* Hazard stripes: 45deg yellow/ink */
+  --stripe-size: 14px;
+  --stripes: repeating-linear-gradient(
+    -45deg,
+    var(--yellow) 0 var(--stripe-size),
+    var(--ink) var(--stripe-size) calc(var(--stripe-size) * 2)
+  );
+
+  /* Stamps */
+  --stamp-tilt: -7deg;
+  --stamp-border: 4px double currentColor;
+
+  color-scheme: light;
+}
+
+/* Dark mode: night background, paper becomes the ink. No neon: the verdict
+   colours are lifted just enough to read, not saturated further. */
+:root[data-theme="dark"] {
+  --bg: var(--night);
+  --bg-raised: #191916;
+  --fg: #ece8dc;                  /* 15.77:1 on night */
+  --fg-muted: #a19d92;            /* 7.13:1 */
+  --rule: #ece8dc;
+
+  --deny-text: #ff5a4e;           /* 6.28:1 */
+  --allow: #2f9a5d;
+  --allow-text: #4cc27f;          /* 8.59:1 */
+  --hold-text: #ff9a1f;           /* 9.10:1 */
+
+  --shadow-print: 6px 6px 0 var(--yellow);
+
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0;
+  }
+}
