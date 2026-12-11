@@ -12,6 +12,9 @@ export default defineConfig({
   compressHTML: false,
   // Set SITE_URL when deploying so canonical URLs and the sitemap are absolute.
   site: process.env.SITE_URL,
+  // Set BASE_PATH when the site is served under a sub-path, as on GitHub
+  // Pages (/agent-firewall).
+  base: process.env.BASE_PATH || undefined,
   integrations: [
     starlight({
       title: "Agent Firewall",

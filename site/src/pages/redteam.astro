@@ -35,6 +35,7 @@ const rows: [string, Proportion, Proportion][] = [
 ];
 const lat = m.latency_ms;
 
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const verdictOf = (s: Scenario) => steadyVerdict(s);
 const outcomeDecision = { allowed: "allow", denied: "deny", approval: "approval", withheld: "withheld" } as const;
 const steady = r.scenarios.every((s) => steadyVerdict(s) !== "mixed");
@@ -149,7 +150,7 @@ const headings = [
   </table>
   <p>
     These include an extra process hop and Python overhead, so they are not comparable with the
-    <a href="/docs/performance/">Go benchmarks</a>.
+    <a href={`${base}/docs/performance/`}>Go benchmarks</a>.
   </p>
 
   <h2 id="reading">How to read this</h2>

@@ -13,7 +13,7 @@ import Repo from "../../../components/Repo.astro";
 - **Pending approvals live in memory.** They are lost, and denied, on restart, and not shared between replicas.
 - **Slack approval** has been tested only against a fake Slack API.
 - **Budget costs are estimates** you configure per tool, not measured spend.
-- **Taint tracking catches copies**, not paraphrase, values rebuilt from pieces ("atacante at evil dot com"), or anything the model transforms. See [taint tracking](/docs/taint/#what-it-misses).
-- **An attacker can still work inside the policies.** In the red team run, four attack scenarios got through every time: an attacker's address inside the allowed domain, a secret in a URL path rather than a query string, and two values rebuilt from words. See [red team results](/redteam/).
+- **Taint tracking catches copies**, not paraphrase, values rebuilt from pieces ("atacante at evil dot com"), or anything the model transforms. See [taint tracking](../taint/#what-it-misses).
+- **An attacker can still work inside the policies.** In the red team run, four attack scenarios got through every time: an attacker's address inside the allowed domain, a secret in a URL path rather than a query string, and two values rebuilt from words. See [red team results](../../redteam/).
 - **No language model has been measured.** The red team agent is scripted and obeys every injection it can parse. How often a real model obeys is a separate question that was not measured (<Repo path="docs/adr/0012-red-team-scripted-agent.md" />).
 - **Not run in production.** This is a portfolio project.

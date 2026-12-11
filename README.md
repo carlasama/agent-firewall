@@ -28,7 +28,8 @@ and no approver. With the firewall, 19 of 23 attack scenarios were blocked in ev
 legitimate scenarios were refused or held for approval (31.8%, 95% CI 16.4–52.7%), but those
 scenarios were chosen to probe the policies' edges, so that is not a rate users would see. No language
 model was measured ([ADR 0012](docs/adr/0012-red-team-scripted-agent.md)).
-**Website:** built from [`site/`](site/) (Astro + Starlight); not deployed yet. It reads the policies,
+**Website:** <https://carlasama.github.io/agent-firewall/>, built from [`site/`](site/) (Astro + Starlight)
+by GitHub Actions. It reads the policies,
 ADRs and red team results from the repository, and its policy playground runs Cedar in the browser.
 
 ## What works today

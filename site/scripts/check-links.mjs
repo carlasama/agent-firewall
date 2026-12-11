@@ -4,6 +4,8 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
+// The same BASE_PATH the build used: every internal link must start with it.
+const base = (process.env.BASE_PATH || "").replace(/\/$/, "");
 const dist = new URL("../dist/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 
 function* htmlFiles(dir) {
@@ -15,7 +17,8 @@ function* htmlFiles(dir) {
 }
 
 function targetFile(path) {
-  const clean = decodeURIComponent(path.split("?")[0]);
+  if (base && path !== base && !path.startsWith(base + "/")) return null;
+  const clean = decodeURIComponent(path.split("?")[0]).slice(base.length);
   const p = join(dist, clean);
   if (existsSync(p) && statSync(p).isFile()) return p;
   const index = join(p, "index.html");
@@ -35,7 +38,7 @@ let checked = 0;
 const broken = [];
 for (const file of htmlFiles(dist)) {
   const html = readFileSync(file, "utf8");
-  const page = "/" + relative(dist, file).replace(/\\/g, "/").replace(/index\.html$/, "");
+  const page = base + "/" + relative(dist, file).replace(/\\/g, "/").replace(/index\.html$/, "");
   for (const m of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
     const url = m[1].replace(/&amp;/g, "&");
     if (/^(https?:|mailto:|data:|javascript:)/.test(url) || url.startsWith("//")) continue;

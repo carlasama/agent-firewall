@@ -12,11 +12,14 @@ npm run build     # astro check, static build into dist/, internal link check
 npm run preview   # serve dist/ on http://localhost:4321
 ```
 
-Node 24. Optional build variables:
+Node 24. `.github/workflows/site.yml` tests, builds and publishes it to
+GitHub Pages on every push to `main` that touches the site or what it reads.
+Optional build variables:
 
 | Variable | Default | Used for |
 |---|---|---|
 | `SITE_URL` | unset | canonical URLs and the sitemap (skipped when unset) |
+| `BASE_PATH` | unset | serving under a sub-path, e.g. `/agent-firewall` on GitHub Pages |
 | `PUBLIC_REPO_URL` | `https://github.com/carlasama/agent-firewall` | links to source files |
 
 ## What is read from the repository
