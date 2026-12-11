@@ -1,0 +1,23 @@
+---
+// The architecture decision records in docs/adr, read at build time.
+import { adrs } from "../lib/repo";
+import { repoFile } from "../config";
+const list = adrs();
+---
+
+<table>
+  <thead>
+    <tr><th>ADR</th><th>Decision</th><th>Status</th></tr>
+  </thead>
+  <tbody>
+    {
+      list.map((a) => (
+        <tr>
+          <td><code>{a.number}</code></td>
+          <td><a href={repoFile(a.path)}>{a.title}</a></td>
+          <td>{a.status}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

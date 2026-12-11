@@ -1,0 +1,50 @@
+---
+title: How a call is decided
+description: The pipeline every tool call goes through, and what happens when something fails.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+The firewall presents itself to the agent as one MCP server and re-exposes the tools of one or more upstream servers (stdio or streamable HTTP). Only tools are forwarded: resources and prompts are not.
+
+## The pipeline
+
+Every `tools/call` goes through these steps, in this order (<Repo path="internal/pipeline/pipeline.go" />):
+
+| # | Step | What happens |
+|---|---|---|
+| 1 | Session | No session identity: deny. |
+| 2 | Budget peek, taint check | Current usage and the tainted arguments, for policies to read as `context.budget` and `context.taint`. |
+| 3 | Decide | Cedar answers allow, deny or require approval. |
+| 4 | Approval | If required, wait for a person, up to the timeout. A timeout denies. |
+| 5 | Budget consume | Atomic check-and-increment in Redis. Over the limit: deny. |
+| 6 | Execute | Only now is the upstream tool called. |
+| 7 | Taint record | Output of untrusted tools is fingerprinted. If that fails, the output is withheld from the agent. |
+| 8 | Observe | Log line, audit record, metrics. |
+
+## Fail closed
+
+Whatever goes wrong while deciding, the upstream is not called. That covers:
+
+- an error, panic or invalid decision in the policy engine;
+- an error while evaluating **any** policy. Cedar on its own skips a policy that errors, so a `forbid` that fails on an unexpected argument type would silently stop protecting. The firewall denies instead;
+- Redis down or hanging: budget and taint operations have a 0.5 s deadline, then the call is denied (measured at 0.50 s with Redis stopped and with it frozen);
+- an approval that times out, or no approver configured.
+
+See <Repo path="docs/adr/0002-fail-closed.md" />.
+
+## A block is a tool result
+
+A refused call returns a normal tool result with `isError: true` and a message that says why:
+
+```
+Blocked by Agent Firewall: no policy permits this call
+```
+
+The agent can read it and change course, which a protocol error would not let it do. The message names the policies that decided and their `@reason`, never the full policy text.
+
+## Session identity
+
+Policies, budgets and taint are per session. The session comes from the `X-Agent-Session` header, then the MCP session id, then, over stdio, one id per connection. A call with no identity is denied.
+
+A client that sets its own `X-Agent-Session` can rotate ids to get a fresh budget and a clean taint history. The session header is meant for a trusted host that runs agents, not for a hostile client.

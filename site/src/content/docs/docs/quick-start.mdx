@@ -1,0 +1,72 @@
+---
+title: Quick start
+description: Run Agent Firewall with Docker Compose or from source.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+## Docker Compose
+
+```sh
+cp .env.example .env   # then replace both values with random ones
+docker compose up --build
+```
+
+This starts the firewall in front of the fake MCP server, with Postgres for the audit trail and Redis for budgets and taint fingerprints.
+
+| Endpoint | Address |
+|---|---|
+| MCP (streamable HTTP) | `http://localhost:8080/mcp` |
+| Prometheus metrics | `http://localhost:9090/metrics` |
+| Approval API (bearer token) | `http://localhost:9091` |
+
+Send `X-Agent-Session: <id>` with each request to name the session. A call with no session identity is denied.
+
+### Approve or deny a held call
+
+```sh
+alias af='docker compose exec firewall agent-firewall'
+af approvals -config /etc/agent-firewall/firewall.yaml
+```
+
+```
+── approval fe0790914121becc ── waiting since 00:40:14
+  session:  hdr:smoke-1
+  tool:     fake/delete_file
+  policies: delete-outside-workspace-needs-approval
+  reason:   deleting outside the workspace needs a human to approve
+  arguments:
+    │ {
+    │   "path": "/home/user/old.txt"
+    │ }
+  approve: agent-firewall approve fe0790914121becc
+  deny:    agent-firewall deny fe0790914121becc
+```
+
+```sh
+af approve fe0790914121becc -config /etc/agent-firewall/firewall.yaml -by carla
+```
+
+### Query the audit trail
+
+```sh
+af audit -config /etc/agent-firewall/firewall.yaml -decision deny -since 1h
+```
+
+## From source (Go 1.26+)
+
+```sh
+cp firewall.example.yaml firewall.yaml   # delete the audit and budget sections to run without Postgres or Redis
+go build -o bin/ ./cmd/...
+go test ./...
+```
+
+To use it from an MCP client over stdio:
+
+```json
+{ "command": "bin/agent-firewall", "args": ["-config", "firewall.yaml"] }
+```
+
+## Configuration
+
+Everything is in one YAML file; <Repo path="firewall.example.yaml" /> explains each section. Secrets never go in the file: write `${VAR}` and set the variable in the environment. An unset variable is a start-up error.

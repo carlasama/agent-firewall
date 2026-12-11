@@ -1,0 +1,48 @@
+---
+title: Policies
+description: How a tool call becomes a Cedar request, the two rules the firewall adds, and the seven example policies.
+---
+
+import Repo from "../../../components/Repo.astro";
+import ExamplePolicies from "../../../components/ExamplePolicies.astro";
+
+Policies are written in [Cedar](https://www.cedarpolicy.com). Cedar is a small language built for authorization: default deny, `forbid` always beats `permit`, no loops, no side effects. Policies can be reviewed by people who do not read Go. See <Repo path="docs/adr/0005-cedar.md" />.
+
+## The request
+
+Every call becomes one Cedar request (<Repo path="internal/policy/engine.go" />):
+
+```
+principal  Session::"<session id>"
+action     Action::"<tool>"            in Action::"class:<class>" for each class in the config
+resource   Tool::"<upstream>/<tool>"   in Upstream::"<upstream>"
+context    { tool: String, upstream: String, args: Record,
+             budget?: { calls, max_calls, cost_micros, max_cost_micros: Long },
+             taint?:  { tainted: Bool, exposed: Bool, sources: Set<String>,
+                        fields: { <argument>: Set<String> }, text_overlap: Long } }
+```
+
+Tool classes come from the config. With the example config, `send_email` and `delete_file` are in `Action::"class:sensitive"`, and `read_email` and `fetch_url` in `Action::"class:untrusted_source"`.
+
+Arguments are translated from JSON: strings, booleans and integers as themselves, other numbers as `decimal` when Cedar can hold them, arrays as sets, objects as records. A `null` leaves the key out, so test with `has` before reading an argument.
+
+## The rules
+
+Cedar's own rules apply: if no `permit` matches, the call is denied, and any matching `forbid` beats every `permit`. The firewall adds two:
+
+1. **An error in any policy denies the call.** Cedar skips a policy that fails to evaluate. Without this rule, a `forbid` that reads a missing argument would stop protecting without anyone noticing.
+2. **A deny caused only by `forbid` policies annotated `@approval("required")` becomes "ask a human".** If a plain `forbid` also matched, or nothing permits the call, it stays a deny.
+
+Two more annotations are read:
+
+| Annotation | Meaning |
+|---|---|
+| `@id("…")` | The policy's name in logs, the audit trail and the message the agent sees. Must be unique. |
+| `@reason("…")` | Shown to the agent, and to the approver, when this policy blocks. |
+| `@approval("required")` | Only on a `forbid`: ask a person instead of denying. |
+
+## Example policies
+
+Seven policies, each with a comment on the attack it stops and the bypass attempts it handles. They are loaded together and checked against 37 cases, including two recipients in one field, look-alike domains, `..` in paths, SSRF to `169.254.169.254` and tainted arguments. The same cases run in Go against the firewall's engine and in the browser's Cedar for the [playground](/playground/): <Repo path="internal/policy/testdata/example_cases.json" />.
+
+<ExamplePolicies />

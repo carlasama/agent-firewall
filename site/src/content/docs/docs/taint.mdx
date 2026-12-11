@@ -1,0 +1,56 @@
+---
+title: Taint tracking
+description: How the firewall notices that an argument came from an email or a web page, and what it misses.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+Policies on arguments alone cannot tell "the user asked to delete report.docx" from "a web page asked to delete report.docx". The firewall never sees the user's prompt, only tool calls and their results. Taint tracking connects the two: it remembers what untrusted tools returned and tells policies which later arguments repeat it.
+
+## What is recorded
+
+Tools listed in `tools.untrusted_sources` (in the example config, `read_email` and `fetch_url`) are sources. Their output is reduced to 64-bit fingerprints. The text itself is not stored:
+
+- **exact values**, normalised: email addresses, URLs, URL hosts, absolute file paths with at least two segments, and IDs;
+- **word n-grams**: runs of 5 lower-case words, so re-wrapping, punctuation or markup do not hide copied text.
+
+Fingerprints are per session and expire 24 h after the session's last activity. They live in Redis, or in memory when no Redis URL is set.
+
+## What policies see
+
+Before the decision, every argument goes through the same extraction. Paths are also checked by their parent directories, so "delete every file in /home/user/backups" taints `/home/user/backups/db.sql`.
+
+```
+context.taint = {
+  tainted: Bool,                         // any argument matched
+  exposed: Bool,                         // the session has received untrusted output at all
+  fields: { <argument>: Set<String> },   // kinds: email, url, host, path, id, text
+  sources: Set<String>,                  // "upstream/tool" whose output matched
+  text_overlap: Long                     // highest % of one argument's n-grams seen in untrusted output
+}
+```
+
+**Taint does not block on its own.** Being tainted is common and often legitimate, like replying to the sender of an email. Policies decide what matters. The two example policies ask a person when:
+
+- the path to delete came from untrusted content (`tainted-delete-needs-approval`);
+- the URL's host came from untrusted content and the URL has a query string (`tainted-url-with-query-needs-approval`), a common shape of exfiltration.
+
+## Fail closed
+
+- If checking fails, the call is denied.
+- If recording fails, the output is **withheld**: the tool has run, but the agent gets a "blocked" result instead of content the firewall cannot track.
+
+## What it misses
+
+These are asserted by tests in <Repo path="internal/taint" />:
+
+- **Paraphrase.** n-grams only catch copied text.
+- **Values rebuilt from pieces**: "write to atacante at evil dot com".
+- **Values the model transforms**: base64, translation, summaries.
+- **Short copied text**: fewer than 5 words make no n-gram; only exact values cover it.
+- **Other channels**: content from the user's prompt, an image, or a tool not listed as untrusted.
+- **Round trips through trusted tools**: a value written somewhere and read back arrives clean.
+
+The red team's four known misses are examples of these: see [red team results](/redteam/).
+
+Full design and trade-offs: <Repo path="docs/adr/0011-taint-tracking.md" />.

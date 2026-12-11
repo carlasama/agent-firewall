@@ -1,0 +1,52 @@
+---
+title: Budget and approval
+description: Per-session limits in Redis, and holding a call for a person.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+## Session budget
+
+A limit on the number of calls and on estimated cost, per session and per time window, kept in Redis:
+
+```yaml
+budget:
+  redis_url: ${AGENT_FIREWALL_REDIS_URL}
+  max_calls: 200           # per session per window; 0 = unlimited
+  max_cost_usd: 1.00       # 0 = unlimited
+  window: 24h              # fixed window from the session's first call
+  default_cost_usd: 0.001
+  tool_costs_usd:
+    send_email: 0.01
+```
+
+- Only allowed calls count. The check and the increment are one atomic operation.
+- Policies see the usage before the call as `context.budget`, so a policy can, for example, hold expensive tools once half the budget is spent.
+- If Redis is unreachable or hangs, the call is denied when a 0.5 s deadline expires.
+- Costs are estimates you set per tool, not measured spend.
+- The budget stops runaway agent loops behind a trusted host. A client that picks its own session ids can rotate them to get a fresh budget.
+
+Details: <Repo path="docs/adr/0009-session-budget.md" />.
+
+## Human approval
+
+A `forbid` annotated `@approval("required")` turns a deny into a question for a person. The call waits until someone approves or denies it, or until the timeout, which denies.
+
+```yaml
+approval:
+  timeout: 2m
+  control:
+    addr: 127.0.0.1:9091
+    token: ${AGENT_FIREWALL_CONTROL_TOKEN}   # at least 32 characters
+```
+
+Approvers can use:
+
+- **the CLI**: `agent-firewall approvals` lists pending calls with their arguments and the policies that held them; `approve <id>` and `deny <id>` decide;
+- **Slack**: a message with Approve and Deny buttons, limited to listed Slack user ids, with signed requests checked. This has been tested only against a fake Slack API, not a real workspace.
+
+Without an `approval` section, calls that need approval are denied.
+
+Pending approvals live in memory. They are lost, and so denied, on restart, and they are not shared between replicas.
+
+Details: <Repo path="docs/adr/0010-human-approval.md" />.

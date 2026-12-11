@@ -1,0 +1,52 @@
+---
+title: Audit and metrics
+description: The Postgres decision trail and the Prometheus metrics.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+## Audit trail
+
+Every decision is written to Postgres: session, tool, arguments, decision, the policies that decided, the reason, the taint state, latencies, the budget usage and, for held calls, who approved or denied and how long the call waited.
+
+- **Append-only.** Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on the table.
+- **Asynchronous.** Records go through an in-memory buffer (4096 by default), so a slow database does not slow down tool calls. If Postgres is down long enough for the buffer to fill, records are lost. The loss is counted in `agent_firewall_audit_dropped_records` so it can be alerted on, but it is not prevented. See <Repo path="docs/adr/0007-async-audit.md" />.
+
+Query it with the `audit` subcommand:
+
+```sh
+agent-firewall audit -config firewall.yaml -decision deny -since 1h
+```
+
+```
+TIME                 SESSION      TOOL              DECISION  POLICIES                                 REASON
+2026-12-10 00:40:17  hdr:smoke-1  fake/delete_file  deny      delete-outside-workspace-needs-approval  approval denied by cli:carla: deleting outside th…
+2026-12-10 00:40:14  hdr:smoke-1  fake/delete_file  allow     delete-outside-workspace-needs-approval  approved by cli:carla
+2026-12-10 00:39:37  hdr:smoke-1  fake/read_email   deny                                               budget unavailable (fail closed)
+```
+
+| Flag | Filters to |
+|---|---|
+| `-session`, `-tool`, `-policy` | one session, tool or policy id |
+| `-decision` | `allow`, `deny` or `require_approval` |
+| `-tainted` | calls whose arguments carried untrusted content |
+| `-since` | the last duration, e.g. `1h` |
+| `-limit` | at most this many records, newest first (default 50) |
+| `-json` | one JSON object per line, including arguments |
+
+## Metrics
+
+Prometheus metrics on `/metrics` (and `/healthz`) at the configured address:
+
+| Metric | What it counts |
+|---|---|
+| `agent_firewall_decisions_total` | decisions by type and tool |
+| `agent_firewall_blocks_by_policy_total` | blocks by policy id |
+| `agent_firewall_decision_duration_seconds` | time to decide |
+| `agent_firewall_upstream_duration_seconds` | time spent in the upstream tool |
+| `agent_firewall_approvals_total` | approvals by result |
+| `agent_firewall_approval_wait_seconds` | how long held calls waited |
+| `agent_firewall_tainted_calls_total` | calls with tainted arguments |
+| `agent_firewall_withheld_outputs_total` | outputs withheld because they could not be recorded |
+| `agent_firewall_errors_total` | internal errors |
+| `agent_firewall_audit_dropped_records` | audit records lost |

@@ -1,0 +1,10 @@
+---
+// A link to a file in the repository, shown as its path.
+import { repoFile } from "../config";
+interface Props {
+  path: string;
+}
+const { path } = Astro.props;
+---
+
+<a href={repoFile(path)}><code>{path}</code></a>

@@ -2,8 +2,6 @@
 
 **An MCP proxy that enforces security policy on every tool call an AI agent makes, outside the model, where the prompt cannot reach.**
 
-> 🚧 _Inspection conveyor GIF: coming in phase 6._
-
 ```
 MCP client (agent) ──▶ [ Agent Firewall ] ──▶ MCP servers (tools)
                         decide (Cedar) · taint tracking · budget (Redis) · ask a human (CLI, Slack)
@@ -21,7 +19,7 @@ Built one phase at a time.
 | 3 | Budget (Redis) and human approval (CLI, Slack) | ✅ done |
 | 4 | Taint tracking | ✅ done |
 | 5 | Red team suite | ✅ done |
-| 6 | Website (landing page and docs) | ⏳ |
+| 6 | Website (landing page, docs, red team results, policy playground) | ✅ done |
 
 **Red team metrics** ([full report](redteam/results/report.md)): a scripted agent that obeys every
 injection it can parse, 23 attack and 22 legitimate scenarios, 30 runs each, with the example policies
@@ -30,7 +28,8 @@ and no approver. With the firewall, 19 of 23 attack scenarios were blocked in ev
 legitimate scenarios were refused or held for approval (31.8%, 95% CI 16.4–52.7%), but those
 scenarios were chosen to probe the policies' edges, so that is not a rate users would see. No language
 model was measured ([ADR 0012](docs/adr/0012-red-team-scripted-agent.md)).
-**Website:** not published yet (phase 6).
+**Website:** built from [`site/`](site/) (Astro + Starlight); not deployed yet. It reads the policies,
+ADRs and red team results from the repository, and its policy playground runs Cedar in the browser.
 
 ## What works today
 
@@ -142,6 +141,17 @@ export AGENT_FIREWALL_TEST_REDIS_URL="redis://localhost:6379/15"
 go test ./...
 ```
 
+### Website
+
+```sh
+cd site
+npm ci
+npm test && npm run build   # unit tests, type check, static build, link check
+npm run preview             # http://localhost:4321
+```
+
+See [`site/README.md`](site/README.md).
+
 ## Example policy
 
 ```cedar
@@ -157,7 +167,8 @@ when {
 
 The examples are tested together against 37 scenarios, including bypass attempts (two recipients
 in one field, look-alike domains, `..` in paths, SSRF to `169.254.169.254`) and tainted arguments:
-[`internal/policy/examples_test.go`](internal/policy/examples_test.go).
+[`internal/policy/testdata/example_cases.json`](internal/policy/testdata/example_cases.json), run by
+[`internal/policy/examples_test.go`](internal/policy/examples_test.go) and by the site's playground tests.
 
 ## Measured performance
 
@@ -216,6 +227,7 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
 - [0010 Human approval (CLI and Slack)](docs/adr/0010-human-approval.md)
 - [0011 Taint tracking by fingerprints](docs/adr/0011-taint-tracking.md)
 - [0012 A scripted agent for the red team suite](docs/adr/0012-red-team-scripted-agent.md)
+- [0013 The policy playground runs Cedar in the browser](docs/adr/0013-playground-cedar-wasm.md)
 
 ## Known limitations
 

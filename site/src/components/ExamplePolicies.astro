@@ -1,0 +1,26 @@
+---
+// Every file in policies/examples, as the firewall loads it.
+import { Code } from "@astrojs/starlight/components";
+import { examplePolicies } from "../lib/repo";
+import { repoFile } from "../config";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const policies = examplePolicies();
+---
+
+{
+  policies.map((p) => (
+    <section class="policy">
+      <h3 id={p.id}>{p.id}</h3>
+      <p class="links">
+        <a href={repoFile(p.path)}>{p.path}</a> ·{" "}
+        <a href={`${base}/playground/?policy=${encodeURIComponent(p.id)}`}>try it in the playground</a>
+      </p>
+      <Code code={p.text.trimEnd()} lang="cedar" title={p.file} />
+    </section>
+  ))
+}
+
+<style>
+  .links { font-family: var(--font-mono); font-size: var(--sl-text-sm); }
+</style>

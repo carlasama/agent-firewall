@@ -1,0 +1,39 @@
+---
+title: Performance
+description: Go benchmarks of the decision path, with the raw output.
+---
+
+import Repo from "../../../components/Repo.astro";
+
+Go benchmarks on Linux (Docker, WSL2), AMD Ryzen 7 5700X, Go 1.27.5, everything in memory with no network. Five runs of 3 s each; ranges cover the five runs. Raw output: <Repo path="docs/benchmarks/2026-12-10-linux.txt" />.
+
+| | p50 | p95 | p99 |
+|---|---|---|---|
+| Cedar decision, seven example policies² | 3.4 µs | 7.2–7.3 µs | 18–19 µs |
+| Tool call, direct to the fake server | 76–78 µs | 139–145 µs | 352–358 µs |
+| Same call through the firewall, no policies | 143–148 µs | 263–273 µs | 574–589 µs |
+| Same call through the firewall, example policies | 161–165 µs | 274–287 µs | 590–625 µs |
+| Same, plus the session budget (Redis in another container)¹ | 511–514 µs | 641–645 µs | 954–980 µs |
+| Policies plus taint tracking, memory store³ | 187–195 µs | 322–343 µs | 697–801 µs |
+| Policies, budget and taint tracking, both in Redis³ | 1.09 ms | 1.33–1.36 ms | 1.62–1.67 ms |
+
+The project target is a **p95 under 10 ms** for decisions that need no human approval. The policy decision itself has a p95 of about 7 µs. Almost all of the difference between a direct call and a call through the firewall comes from the extra JSON-RPC hop, not from Cedar. These numbers leave out network latency between agent, firewall and tools, which real deployments add.
+
+¹ Three runs of 20,000 calls, Redis 8.12 in a separate container on the same Docker network. The two Redis round trips per call add about 0.37 ms. With Redis on another host, add that network's round-trip time twice. Raw output: <Repo path="docs/benchmarks/2026-12-10-linux-budget.txt" />.
+
+² <Repo path="docs/benchmarks/2026-12-10-linux-policy-7.txt" />. The benchmark call carries no taint context, so the two taint policies stop at their first condition.
+
+³ Three runs of 20,000 calls to an untrusted tool, so each call both checks its arguments and records its output. The full stack makes five Redis round trips per call. Raw output: <Repo path="docs/benchmarks/2026-12-10-linux-taint.txt" />.
+
+Calls that wait for a person are not included: their latency is the person's.
+
+## On Windows
+
+Percentiles cannot be measured with Go benchmarks on Windows: Go's monotonic clock there advances in steps of about 0.5 ms. The benchmarks detect this and report only the mean. The red team latencies (p50 0.60 → 1.93 ms) were measured on Windows from Python over stdio, so they include process and pipe overhead and are not comparable with this table.
+
+## Reproduce
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src golang:1.27 \
+  go test -run '^$' -bench . -benchtime 3s -count 5 ./internal/policy/ ./internal/proxy/ ./internal/pipeline/
+```
